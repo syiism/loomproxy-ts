@@ -268,13 +268,6 @@ CREATE TABLE IF NOT EXISTS platform_source_configs (
   base_url TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS user_source_configs (
-  user_id INTEGER NOT NULL,
-  source_name TEXT NOT NULL,
-  base_url TEXT NOT NULL DEFAULT '',
-  updated_at TEXT NOT NULL,
-  PRIMARY KEY (user_id, source_name)
-);
 CREATE INDEX IF NOT EXISTS idx_limits_plan ON quota_limits(plan_id);
 CREATE INDEX IF NOT EXISTS idx_usage_user ON quota_usage_logs(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_logs_created ON api_call_logs(created_at);
@@ -328,6 +321,8 @@ export class SqliteDb implements Database {
 
   migrate(): void {
     this.raw.exec(SCHEMA)
+    // 个人级数据源地址已移除：老库连表带数据一起清，别只藏 UI 留孤儿数据
+    this.raw.exec('DROP TABLE IF EXISTS user_source_configs')
     // 老库补列：CREATE TABLE IF NOT EXISTS 不会给已存在的表加字段，而发版时不能要求重建库
     this.ensureColumn('source_groups', 'description', "TEXT NOT NULL DEFAULT ''")
     this.ensureColumn('sessions', 'last_active_at', 'TEXT')

@@ -23,6 +23,7 @@ import type {
 } from '@loomproxy/store'
 import type { DbUsers } from '@loomproxy/store'
 import type { SourceHost } from '@loomproxy/source-host'
+import type { CommentService } from '@loomproxy/comment'
 import { Ledger, RateLimiter } from '@loomproxy/gate'
 import type { Pool } from '@loomproxy/pool'
 import { callMetaOf, toCallLogRow } from './calls.ts'
@@ -37,6 +38,8 @@ export type ApiDeps = {
   host: SourceHost
   dataSources: DataSourceStore
   settings: SettingsStore
+  /** 评论域服务；未装配时三条 /api 端点回 501 */
+  comment?: CommentService
   users?: DbUsers
   roles?: RoleStore
   plans?: PlanStore
@@ -128,7 +131,9 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
     config: deps.config,
     host: deps.host,
     dataSources: deps.dataSources,
+    ...(deps.comment ? { comment: deps.comment } : {}),
     ledger,
+    limiter,
     ...(deps.users ? { users: deps.users } : {}),
     ...(deps.roles ? { roles: deps.roles } : {}),
     ...(deps.plans ? { plans: deps.plans } : {}),

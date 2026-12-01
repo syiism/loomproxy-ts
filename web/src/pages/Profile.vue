@@ -189,26 +189,8 @@
          **已经切到 subscription 的人继续按其注册钟点清零**，这是 A 档的定案理由（回落等于在
          用户不知情时改他的额度窗口）。要重新给入口时，本节的历史形状在 2026-10-10 之前的 git 里。 -->
 
-    <!-- 数据源 BaseURL 配置：默认折叠（待办清单 P119 ②，维护者点名这一格挡视线）。
-         折叠只是省滚动、不是藏信息——收起态那行摘要给的是读数（几个源、几个已自定义、有没有未保存改动），
-         不是"暂无"这种形容词（判据正本在 UiCollapse.vue 顶部那两条设计约束）。
-         保存按钮留在展开态里：dirty 只可能在展开之后发生，所以收起态不会有"改了却没处保存"。 -->
-    <div class="mt-12 md:mt-16">
-      <UiCollapse title="数据源地址" :summary="sourceConfigSummary" storage-key="profile-source-config">
-        <div class="flex items-end justify-between mb-4 gap-3">
-          <p class="text-xs text-text-muted leading-relaxed">留空即使用该源的平台默认地址；改动要按「保存配置」才写入。</p>
-          <button v-if="sourceConfigDirty" class="btn-primary btn-sm shrink-0" :disabled="savingSourceConfig" @click="onSaveSourceConfig">保存配置</button>
-        </div>
-        <UiSpinner v-if="sourceConfigs === null" />
-        <div v-else class="space-y-3">
-          <div v-for="cfg in sourceConfigs" :key="cfg.source_name" class="card !p-4 flex flex-col sm:flex-row sm:items-center gap-3">
-            <div class="font-mono text-sm min-w-0 flex-1 sm:flex-none sm:w-[140px] truncate">{{ cfg.source_display }}</div>
-            <div class="font-mono text-xs text-text-muted sm:min-w-[100px]">{{ cfg.source_name }}</div>
-            <input v-model="cfg.base_url" class="input min-w-0 flex-1 font-mono text-sm" placeholder="留空则使用平台默认地址" @input="sourceConfigDirty = true">
-          </div>
-        </div>
-      </UiCollapse>
-    </div>
+    <!-- 个人级「数据源地址」已按待办移除：地址只在管理员的数据源列表里维护（平台级），
+         回落链收敛成「平台 → 源内置」。用户侧不再有第二个写入口。 -->
 
     <!-- 退出其他设备确认 -->
     <UiModal :open="revokeOthersOpen" title="退出其他设备" @close="revokeOthersOpen = false" @confirm="onRevokeOthers" confirm-text="全部退出" :confirm-loading="revokingOthers">
@@ -243,7 +225,6 @@ import UiTag from '../components/UiTag.vue'
 import UiModal from '../components/UiModal.vue'
 import UiSpinner from '../components/UiSpinner.vue'
 import UiEmpty from '../components/UiEmpty.vue'
-import UiCollapse from '../components/UiCollapse.vue'
 import { authApi, userConfigApi, apikeyApi, clearToken } from '../api/index.js'
 import { session } from '../store.js'
 import { fmtDate, roleTone, toast, revealObserve } from '../utils.js'
@@ -306,17 +287,6 @@ const sessions = ref([])
 const sessionsLoading = ref(true)
 const revokingOthers = ref(false)
 const revokeOthersOpen = ref(false)
-const sourceConfigs = ref(null)
-const sourceConfigDirty = ref(false)
-// 收起态摘要：读数而不是形容词（0 个已自定义也要说出来——"一个都没配"本身就是信息）
-const sourceConfigSummary = computed(() => {
-  const list = sourceConfigs.value
-  if (list === null) return '加载中'
-  const custom = list.filter((c) => (c.base_url || '').trim() !== '').length
-  const dirty = sourceConfigDirty.value ? '，有未保存改动' : ''
-  return `共 ${list.length} 个源，已自定义 ${custom} 个${dirty}`
-})
-const savingSourceConfig = ref(false)
 // 书源导入：绝对地址由当前站点拼（同源即用户真实到达的域），就绪与否由后端看文件
 const bookSourceUrl = ref('')
 const bookSourceReady = ref(false)
@@ -519,29 +489,6 @@ const onRevokeKeyConfirm = async () => {
   }
 }
 
-const loadSourceConfigs = async () => {
-  try {
-    sourceConfigs.value = await userConfigApi.listSourceConfigs()
-    sourceConfigDirty.value = false
-  } catch (e) {
-    sourceConfigs.value = []
-  }
-}
-
-const onSaveSourceConfig = async () => {
-  if (savingSourceConfig.value) return
-  savingSourceConfig.value = true
-  try {
-    await userConfigApi.updateSourceConfigs(sourceConfigs.value)
-    toast('数据源地址已保存', 'success')
-    sourceConfigDirty.value = false
-  } catch (err) {
-    toast(err.message, 'error')
-  } finally {
-    savingSourceConfig.value = false
-  }
-}
-
 const onChangePwd = async () => {
   if (savingPwd.value) return
   savingPwd.value = true
@@ -583,6 +530,5 @@ const copyImportUrl = async () => {
 load()
 loadSessions()
 loadKeys()
-loadSourceConfigs()
 loadImportConfig()
 </script>

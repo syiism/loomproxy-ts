@@ -17,6 +17,7 @@ const LAYER = {
   pool: 2,
   gate: 3,
   'source-host': 3,
+  comment: 3,
   api: 4,
   plugins: 4,
   server: 5,
@@ -31,10 +32,12 @@ const ALLOW = {
   pool: ['contract', 'kernel'],
   gate: ['contract', 'kernel', 'store'],
   'source-host': ['contract', 'kernel', 'store', 'source-kit'],
-  api: ['contract', 'kernel', 'store', 'source-kit', 'gate', 'source-host', 'pool'],
+  // 评论服务：只拼上游请求并归一化，签名与会话由宿主注入；不 import 具体源包。
+  comment: ['contract', 'kernel', 'source-kit'],
+  api: ['contract', 'kernel', 'store', 'source-kit', 'gate', 'source-host', 'pool', 'comment'],
   // 插件（源包）只认 SDK：不许 import store/gate/api/server，也不许互相 import
   plugins: ['contract', 'kernel', 'source-kit'],
-  server: ['contract', 'kernel', 'store', 'source-kit', 'gate', 'source-host', 'pool', 'api'],
+  server: ['contract', 'kernel', 'store', 'source-kit', 'gate', 'source-host', 'pool', 'comment', 'api'],
 }
 
 function walk(dir, out = []) {

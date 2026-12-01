@@ -53,6 +53,7 @@ export const PANEL_PATHS = new Set([
   '/admin/devices',
   '/admin/settings',
   '/admin/plugins',
+  '/admin/comments',
 ])
 
 /** 是不是"浏览器要一个页面"：Accept 里有 text/html，且路径是上面那张表里的（或表里的子路径） */

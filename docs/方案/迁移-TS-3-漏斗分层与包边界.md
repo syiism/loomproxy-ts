@@ -34,6 +34,7 @@
 | L2′ | `@loomproxy/source-kit` | 源作者适配层：登记表、legado DTO 构造/校验、取数门面、声明位校验、观测回填、`defineSource()`，以及**插件 manifest schema** | L0、L1（**不依赖 store**） |
 | L3 | `@loomproxy/gate` | 治理：access / billing / ratelimit / dedupe / plan / transfer / identity | L0、L1、L2 |
 | L3 | `@loomproxy/source-host` | 插件宿主：目录扫描、manifest 校验、`import()` 换代、蓝绿 drain、运行期声明落地、注册表、worker RPC、回滚 | L0、L1、L2、L2′ |
+| L3 | `@loomproxy/comment` | 评论治理域：番茄气泡计数/评论列表/二级回复的请求装配与纯映射；签名、会话、取数由宿主注入 | L0、L1、L2′ |
 | L4 | `plugins/*`（源码形态 `packages/source-<code>`） | 36 个源，一源一包；同族共享包 `source-fq-protocol` 等 | L0、L1、L2′（同族共享包） |
 | L4′ | `@loomproxy/api` | HTTP 装配：Fastify 插件、中间件链、catalog/rank/quota/auth/verify/admin handlers | L0–L3（含 `source-host`）、L2′ |
 | L5 | `apps/server` | 进程：读 env → 建 DB → OnBoot → 启动池 → 挂路由 → 监听（socket activation）→ 优雅停机 | 全部 |
@@ -43,7 +44,7 @@
 
 `✓` 允许、空 = 禁止（`dependency-cruiser` 就是照这张表生成规则的）。
 
-| ↓依赖→ | contract | kernel | store | source-kit | gate | source-host | plugins | api | server |
+| ↓依赖→ | contract | kernel | store | source-kit | gate | source-host | comment | plugins | api | server |
 |---|---|---|---|---|---|---|---|---|---|
 | **contract** | — | | | | | | | | |
 | **kernel** | ✓ | — | | | | | | | |
@@ -51,9 +52,10 @@
 | **pool** | ✓ | ✓ | | | | | | | | |
 | **source-kit** | ✓ | ✓ | | — | | | | | |
 | **gate** | ✓ | ✓ | ✓ | | — | | | | |
-| **source-host** | ✓ | ✓ | ✓ | ✓ | | — | | | |
+| **source-host** | ✓ | ✓ | ✓ | ✓ | | — | | | | |
+| **comment** | ✓ | ✓ | | ✓ | | | — | | | |
 | **plugins** | ✓ | ✓ | | ✓ | | | 同族共享包 | | |
-| **api** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | — | |
+| **api** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | — | |
 | **server** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 
 两条特殊性（必须在规则里显式表达，否则会被当遗漏）：
@@ -98,7 +100,8 @@
 | L3 | 内存表 + 假设置下，六种 `AccessReason`、额度扣减、去重窗口、双维限流全部命中 | `pnpm -F @loomproxy/gate test` | 内存 store |
 | L3′ | `source-host`：假插件跑 load→外部换目录→reload→drain；坏 manifest / 坏 sdk_version / 工厂抛错 三种失败各有用例 | `pnpm -F @loomproxy/source-host test` | fixture 插件 |
 | L4（源） | 单源 smoketest：`node tools/plugin-run.mjs <code> search query=…` 输出合法 DTO（**不起 host、不碰 DB**）；映射夹具跑 `node --test "plugins/*/test/*.test.ts"` | SDK 由宿主注入，已无按源划分的 workspace 包 | 该源自己的 fixture |
-| L4′ | Fastify `inject()` 跑全部 47 个前端调用点 + 数据面五动作，不快照网络 | `pnpm -F @loomproxy/api test` | 假 store/gate |
+| L4′ | Fastify `inject()` 跑全部 47 个前端调用点 + 数据面五动作 + 三条评论端点，不快照网络 | `pnpm -F @loomproxy/api test` | 假 store/gate/评论服务 |
+| L3（评论域） | 夹具响应 → 气泡、评论页、回复页纯映射；`cursor`/`need_count`/段号偏移钉住 | `node --test packages/comment/test/*.test.ts` | 无网络 |
 | L5 | 真进程：`/datasources` 列全部携带源；双跑对拍 Go 全绿；**热更新 e2e**（reload×3 + rollback + 坏插件，全程不重启） | `pnpm -F @loomproxy/server e2e` | 现网语料 + 临时 sqlite + 外部换目录（服务内单版本） |
 
 **"每层可单独跑通"的硬含义**：任何一层的 `test` 都不许连真实上游、不许连真实 MySQL/Redis、
@@ -154,9 +157,11 @@ const LAYERS = {
   "packages/gate":            ["packages/contract", "packages/kernel", "packages/store"],
   "packages/source-host":     ["packages/contract", "packages/kernel", "packages/store",
                                "packages/source-kit"],
+  "packages/comment":         ["packages/contract", "packages/kernel", "packages/source-kit"],
   "plugins/<code>/":         ["packages/contract", "packages/kernel", "packages/source-kit"],
   "packages/api":             ["packages/contract", "packages/kernel", "packages/store",
-                               "packages/source-kit", "packages/gate", "packages/source-host"],
+                               "packages/source-kit", "packages/gate", "packages/source-host",
+                               "packages/comment"],
   "apps/server":              ["packages/", "apps/server"],
 }
 // 另加三条：① packages/* 不许 import apps/*（下层认识上层）

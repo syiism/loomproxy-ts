@@ -39,6 +39,9 @@ importers:
       '@loomproxy/api':
         specifier: workspace:*
         version: link:../../packages/api
+      '@loomproxy/comment':
+        specifier: workspace:*
+        version: link:../../packages/comment
       '@loomproxy/contract':
         specifier: workspace:*
         version: link:../../packages/contract
@@ -60,6 +63,9 @@ importers:
 
   packages/api:
     dependencies:
+      '@loomproxy/comment':
+        specifier: workspace:*
+        version: link:../comment
       '@loomproxy/contract':
         specifier: workspace:*
         version: link:../contract
@@ -84,6 +90,18 @@ importers:
       fastify:
         specifier: ^5.0.0
         version: 5.12.8
+
+  packages/comment:
+    dependencies:
+      '@loomproxy/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@loomproxy/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@loomproxy/source-kit':
+        specifier: workspace:*
+        version: link:../source-kit
 
   packages/contract:
     dependencies:

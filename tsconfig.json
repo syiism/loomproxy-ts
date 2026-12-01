@@ -16,6 +16,7 @@
     "paths": {
       "@loomproxy/contract": ["packages/contract/src/index.ts"],
       "@loomproxy/kernel": ["packages/kernel/src/index.ts"],
+      "@loomproxy/comment": ["packages/comment/src/index.ts"],
       "@loomproxy/store": ["packages/store/src/index.ts"],
       "@loomproxy/source-kit": ["packages/source-kit/src/index.ts"],
       "@loomproxy/pool": ["packages/pool/src/index.ts"],

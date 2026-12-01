@@ -44,15 +44,21 @@ function fileInfos(dataDir: string, source: string) {
 }
 
 function datasourcesOf(deps: ControlDeps) {
+  // 分组视图由 source_groups 驱动：data_sources.group_id → 组名。组停用不摘成员，
+  // 按 store 口径「成员按未分组渲染」，故只下发 status=1 的组；书源面板据此分 tab。
+  const groups = new Map((deps.stores?.sourceGroups?.list() ?? [])
+    .filter((g) => g.status === 1).map((g) => [g.id, g.name]))
   const items = []
   for (const row of deps.dataSources.listEnabled()) {
     const entry = deps.host.registryRef.get(row.name)
     if (!entry || entry.state !== 'active') continue
+    const gname = row.group_id != null ? groups.get(row.group_id) : undefined
     items.push({
       id: row.name,
       name: row.display_name,
       category: row.category,
       ...(row.media_type ? { media_type: row.media_type } : {}),
+      ...(gname ? { group: gname, group_id: row.group_id } : {}),
       search_tab: entry.meta.search_tabs ?? DEFAULT_TABS,
       files: listDataFiles(deps.config.dataDir, row.name),
     })

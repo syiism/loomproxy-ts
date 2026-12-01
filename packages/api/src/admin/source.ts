@@ -1,4 +1,4 @@
-// 管理面 · 数据源域：数据源、默认地址、分组、定时启停、号池。
+// 管理面 · 数据源域：数据源、平台地址、分组、定时启停、号池。
 
 import type { FastifyInstance } from 'fastify'
 import { fail, ok } from '@loomproxy/contract'
@@ -159,7 +159,8 @@ export function registerSourceRoutes(app: FastifyInstance, deps: AdminContext): 
     return ok({ removed: true, source: row.name })
   })
 
-  // 平台默认地址（个人级在 /user/source-configs）：回落顺序 个人 → 平台 → 源内置
+  // 平台地址（面板「数据源列表」的地址栏读写这一组）：回落顺序 平台 → 源内置。
+  // 个人级地址已随待办移除，别在这里恢复第二个写入口。
   app.get('/admin/source-configs', async (req, reply) => {
     if (!(await guard(req, reply))) return
     const cfg = stores.sourceConfigs

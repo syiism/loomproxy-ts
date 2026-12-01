@@ -16,6 +16,7 @@
 - `docs/方案/迁移-TS-3-漏斗分层与包边界.md`：六层单向依赖、每层单独跑通判据、门禁换血
 - `docs/方案/迁移-TS-4-源插件与热更新.md`：源做成插件包（不重启加/换/回滚源）
 - `docs/静态数据清单.md`：`tools/data/static/` 正本、`data/<source>/` 线上副本、生成物与归档的对应关系
+- `docs/方案/评论服务.md`：番茄气泡计数/评论列表/二级回复的上游清单与网关侧治理域设计
 
 这几页原写在骨架仓（`loomproxy-base/docs/方案/`），跨链指向的 `docs/架构/*`、`docs/规范/*`
 仍在骨架仓里——本分支只带走"要落地这份实现"所需的部分。
@@ -29,7 +30,8 @@ packages/store      L2  设置项与数据源行（当前内存+JSON 实现，dr
 packages/source-kit L2′ 源作者 SDK + 插件 manifest schema + 注册表 + 观测抽取
 packages/gate       L3  访问判定 / 计费 / 限流
 packages/source-host L3 插件宿主：扫描 / manifest 校验 / 换代 / drain / 回滚
-packages/api        L4′ Fastify 装配：控制面路由 + /:source/:action 派发
+packages/api        L4′ Fastify 装配：控制面路由 + /:source/:action 派发 + 评论域端点
+packages/comment    L3  评论服务：番茄段评计数字典、评论列表、二级回复；签名与会话由宿主注入
 plugins/<code>/       L4 源码即插件：manifest（含 version）+ src + test，SDK 由宿主注入
 apps/server         L5  进程入口（compose → listen → 停机），装配顺序的唯一出处
 web                 —  **原 Go 项目面板原样搬入**（Vue3 + Vite），只补了「源插件」「静态文件」两页与
@@ -78,13 +80,14 @@ Node 24 直接跑 `.ts`（type stripping），所以**用例不需要构建**；
 | 插件扫描 / manifest+SDK 校验 / 加载失败不拖垮别人 / reload / drain / 卸载（单版本，多版本外部管理） | ✅ `packages/source-host` |
 | 访问判定六档（顺序与 Go 一致）、双维限流、计费去重窗口 | ✅ `packages/gate` |
 | `/`、`/datasources`、`/data*`、`/endpoints`、`/announcement`、`/admin/sources/*`、`/:source/:action` | ✅ `packages/api` |
+| 评论服务 `/api/paragraph/bubbles`、`/api/chapter_comments`、`/api/comment_replies`，治理面板 `/admin/comments` | ✅ `packages/comment` + `packages/api`（走网关鉴权/限流，上游签名由外部协议树注入，不复制算法） |
 | 插件目录 `fs.watch` → 只 reload 变动源（**不重启进程**） | ✅ `apps/server` |
 | 面板：原 Go 面板全量搬入 + 「源插件」「静态文件」两页；登录/用户/角色/设置/数据源/监控/明细 已接真库 | ✅ `web` |
 | 调用明细 `plugin_version` 列（④ §7 批准的那一格） | ✅ 出口 hook 记账 + `/admin/monitor/history` |
 | 源包实现 | ✅ 17 个源插件（SDK 2：源码即插件，单版本部署）；番茄 5 形态由 fq-hg-mini 派生，hg_drama 退役 |
 | **号池运行时** | ✅ `packages/pool`（墙钟/摊薄两形态、冷热/耗尽/死号/冷却、维护协程、快照脱敏）；fq_novel 的会话池已接入（spread 型，建号走 device_register，取号写 pinned 会话） |
 | **数据库读写** | ✅ SQLite（`node:sqlite` 内置，无 native/cgo）：users/roles/user_roles/sessions/api_keys/system_settings/data_sources/plans/api_call_logs/api_call_stats/quota_limits/user_quota_overrides/quota_usage_logs/quota_costs，DDL 在 `packages/store/src/sqlite.ts` |
-| **内置系统设置（29 条）** | ✅ 键/初值/类型/说明对齐 Go `db/seed.go`；**且真的生效**：`announcement`（/announcement 横幅）、`register_enabled`（注册开关）、`default_role`/`default_quota_plan`（新用户）、`email_domain_allowlist/blocklist`（后缀匹配，白名单优先）、`maintenance_mode`（数据面 503，管理员放行）、`verify_code_scenes`（/verify/config 下发场景）、`jwt_expire_hours`（登录有效期，-1 永不过期） |
+| **内置系统设置（33 条）** | ✅ 键/初值/类型/说明对齐 Go `db/seed.go`；**且真的生效**：`announcement`（/announcement 横幅）、`register_enabled`（注册开关）、`default_role`/`default_quota_plan`（新用户）、`email_domain_allowlist/blocklist`（后缀匹配，白名单优先）、`maintenance_mode`（数据面 503，管理员放行）、`verify_code_scenes`（/verify/config 下发场景）、`jwt_expire_hours`（登录有效期，-1 永不过期）、`fq_comment_enabled/auth_required/para_offset/rate_per_min`（评论服务开关、是否需登录、段号偏移、限频） |
 | **额度域** | ✅ 限额即授权（scope=source）、批量授权/复制、用户覆盖、日界起算点刷新、成功记账（去重窗口）、超额 429、看板/我的流水/admin 流水、接口成本表 |
 | drizzle/sqlite 持久化（设置、data_sources、明细、号池表） | ⛔ 未接（`store` 现为内存实现） |
 | worker 隔离模式 | ✅ manifest `isolation:"worker"`：独立线程跑 handler，取数/设置/池经线协议回主线程（缓存/熔断/代理仍一份），换代先 drain 再 terminate |

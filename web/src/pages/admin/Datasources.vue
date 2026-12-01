@@ -1,12 +1,16 @@
 <template>
   <div>
-    <PageHeader title="数据源管理" subtitle="管理数据源启停、榜单可见与默认地址；套餐授权数只读，授权在「额度 · 套餐」页管理。" />
+    <PageHeader title="数据源管理" subtitle="管理数据源启停、地址、榜单可见与分组；套餐授权数只读，授权在「额度 · 套餐」页管理。" />
 
-    <!-- 数据源列表 -->
+    <!-- 数据源列表：地址是这一页的一栏，不再另起「默认地址」区块，也不在个人中心放第二个写入口。
+         保存按钮跟着列表标题走：dirty 只可能在这一屏产生，不该让人滚到页尾找按钮。 -->
     <section class="mb-12 md:mb-16 reveal">
-      <div class="flex items-end justify-between mb-5 pb-3 border-b border-border">
+      <div class="flex items-end justify-between mb-5 pb-3 border-b border-border gap-3">
         <h2 class="font-serif text-xl md:text-2xl font-medium tracking-tight">数据源列表</h2>
-        <button class="btn-primary btn-sm" @click="showCreateDsModal = true">新增数据源</button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button v-if="sourceConfigDirty" class="btn-primary btn-sm" :disabled="savingConfig" @click="saveSourceConfigs">保存地址</button>
+          <button class="btn-primary btn-sm" @click="showCreateDsModal = true">新增数据源</button>
+        </div>
       </div>
       <p v-if="dataSources.length" class="text-xs text-text-muted mb-5">「榜单可见」控制该源是否出现在普通用户的公开排行榜，存的仍是设置项 <span class="font-mono">rank_public_sources</span> 的名单——**这一页是唯一的编辑口**，系统设置页只显示这份名单的摘要。</p>
       <UiSpinner v-if="dsLoading" />
@@ -23,6 +27,10 @@
                   <span class="px-2 py-0.5 bg-surface border border-border rounded">{{ ds.category }}</span>
                   <span v-if="groupNameOf(ds.group_id)" class="px-2 py-0.5 bg-surface border border-border rounded">{{ groupNameOf(ds.group_id) }}</span>
                   <span class="text-text-muted">排序: {{ ds.sort_order }}</span>
+                </div>
+                <div class="mt-2">
+                  <div class="text-xs text-text-muted mb-1">地址（留空用源内置）</div>
+                  <input class="input w-full font-mono text-sm" :value="addressOf(ds)" @input="setAddress(ds, $event.target.value)" placeholder="留空用源内置">
                 </div>
               </div>
               <div class="flex items-center gap-3">
@@ -45,7 +53,7 @@
             <thead>
               <tr>
                 <th>数据源</th><th>分类</th><th>分组</th><th class="hidden lg:table-cell">排序</th>
-                <th>定时</th><th>状态</th><th>套餐</th><th>操作</th>
+                <th>地址</th><th>定时</th><th>状态</th><th>套餐</th><th>操作</th>
               </tr>
             </thead>
             <tbody>
@@ -57,6 +65,9 @@
                 <td class="whitespace-nowrap">{{ ds.category }}</td>
                 <td class="whitespace-nowrap">{{ groupNameOf(ds.group_id) || '—' }}</td>
                 <td class="font-mono text-xs text-text-muted hidden lg:table-cell">{{ ds.sort_order }}</td>
+                <td>
+                  <input class="input w-[16rem] max-w-full font-mono text-xs" :value="addressOf(ds)" @input="setAddress(ds, $event.target.value)" placeholder="留空用源内置">
+                </td>
                 <td class="whitespace-nowrap">
                   <UiTag v-if="scheduleTagFor(ds)" tone="blue" :label="'定时 ' + scheduleTagFor(ds)" />
                   <span v-else class="text-text-muted">—</span>
@@ -216,45 +227,6 @@
         <UiPagination :page="groupPage" :total="sourceGroups.length" :page-size="PAGE_SIZE" @change="goGroupPage" />
       </template>
       <div class="mt-3 font-mono text-xs text-text-muted">未分组数据源: {{ ungroupedCount }}</div>
-    </section>
-
-    <!-- 数据源默认地址 -->
-    <section class="mt-12 md:mt-16 reveal">
-      <div class="flex items-end justify-between mb-5 pb-3 border-b border-border">
-        <h2 class="font-serif text-xl md:text-2xl font-medium tracking-tight">默认地址</h2>
-        <button v-if="sourceConfigDirty" class="btn-primary btn-sm" :disabled="savingConfig" @click="saveSourceConfigs">保存</button>
-      </div>
-      <UiSpinner v-if="sourceConfigs === null" />
-      <template v-else>
-        <!-- 移动端 -->
-        <div class="sm:hidden space-y-3">
-          <div v-for="cfg in pagedSourceConfigs" :key="cfg.source_name" class="flex flex-col gap-2">
-            <div class="font-mono text-sm">{{ cfg.source_display }}</div>
-            <div class="font-mono text-xs text-text-muted">{{ cfg.source_name }}</div>
-            <input v-model="cfg.base_url" class="input w-full font-mono text-sm" placeholder="留空则需用户传参" @input="sourceConfigDirty = true">
-          </div>
-        </div>
-
-        <!-- 桌面端表格：输入框给定宽，否则 768–900px 之间它跟着横向滚动滚出手 -->
-        <div class="hidden sm:block table-wrap reveal overflow-x-auto">
-          <table class="table-base">
-            <thead>
-              <tr><th>数据源</th><th>标识</th><th>默认地址</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="cfg in pagedSourceConfigs" :key="cfg.source_name">
-                <td class="font-mono text-sm whitespace-nowrap">{{ cfg.source_display }}</td>
-                <td class="font-mono text-xs text-text-muted whitespace-nowrap">{{ cfg.source_name }}</td>
-                <td>
-                  <input v-model="cfg.base_url" class="input w-full max-w-[28rem] font-mono text-sm" placeholder="留空则需用户传参" @input="sourceConfigDirty = true">
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <UiPagination :page="cfgPage" :total="(sourceConfigs || []).length" :page-size="PAGE_SIZE" @change="goCfgPage" />
-      </template>
     </section>
 
     <!-- 新增数据源弹窗 -->
@@ -459,9 +431,19 @@ const plans = ref([])
 const plansLoaded = ref(false)
 const plansFor = (ds) => plans.value.filter(p => (p.data_source_ids || []).includes(ds.id))
 
-const sourceConfigs = ref(null)
+// 地址按 name ↔ source_name 和数据源行拼在一起：平台地址仍存 /admin/source-configs，
+// 但界面上只有「数据源列表」这一处读写；新增/删源后重新拉一次，别把旧快照留在输入框里。
+const sourceConfigs = ref([])
 const sourceConfigDirty = ref(false)
 const savingConfig = ref(false)
+const configBySource = computed(() => new Map((sourceConfigs.value || []).map((c) => [c.source_name, c])))
+const addressOf = (ds) => configBySource.value.get(ds.name)?.base_url || ''
+const setAddress = (ds, value) => {
+  const cfg = configBySource.value.get(ds.name)
+  if (!cfg) return
+  cfg.base_url = value
+  sourceConfigDirty.value = true
+}
 const showCreateDsModal = ref(false)
 const creatingDs = ref(false)
 const createDsForm = ref({
@@ -506,34 +488,29 @@ const savingSched = ref(false)
 const schedForm = ref({ mode: 'daily', start_clock: '09:00', end_clock: '18:00', start_at: '', duration_min: 120, source_ids: [] })
 
 // ===== 分页 =====
-// 四份列表都是一次读全的客户端数组（源、定时规则、分组、默认地址），分页就是纯前端切片。
-// 定时启用看着短，但批量创建是「一个源一行」，规则数会跟着源数走，所以四块一视同仁。
+// 三份列表都是一次读全的客户端数组（源、定时规则、分组），分页就是纯前端切片。
+// 定时启用看着短，但批量创建是「一个源一行」，规则数会跟着源数走，所以三块一视同仁。
+// 地址跟着数据源行走它自己的分页，不再单独占一页页码。
 const PAGE_SIZE = 20
 const dsPage = ref(1)
 const schedPage = ref(1)
 const groupPage = ref(1)
-const cfgPage = ref(1)
 const sliceBy = (list, page) => list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 const pagedDataSources = computed(() => sliceBy(dataSources.value, dsPage.value))
 const pagedSchedules = computed(() => sliceBy(schedules.value, schedPage.value))
 const pagedGroups = computed(() => sliceBy(sourceGroups.value, groupPage.value))
-// 默认地址的 v-model 写在数组里的同一批对象上，切片返回同一引用——翻页不丢未保存的改动，
-// 保存仍是整份 PUT，与当前页无关。
-const pagedSourceConfigs = computed(() => sliceBy(sourceConfigs.value || [], cfgPage.value))
 const goDsPage = (p) => { dsPage.value = p }
 const goSchedPage = (p) => { schedPage.value = p }
 const goGroupPage = (p) => { groupPage.value = p }
-const goCfgPage = (p) => { cfgPage.value = p }
 // 删掉末页唯一的一行后页码要自己退回来，否则留下一张空表
 const clampPages = () => {
   const fit = (list, page) => Math.min(page, Math.max(1, Math.ceil(list.length / PAGE_SIZE)))
   dsPage.value = fit(dataSources.value, dsPage.value)
   schedPage.value = fit(schedules.value, schedPage.value)
   groupPage.value = fit(sourceGroups.value, groupPage.value)
-  cfgPage.value = fit(sourceConfigs.value || [], cfgPage.value)
 }
 // 翻页换出来的行是新节点；reveal 挂在容器上不会漏，但 loader 重建容器那一类要补观察
-watch([dsPage, schedPage, groupPage, cfgPage], () => nextTick(revealObserve))
+watch([dsPage, schedPage, groupPage], () => nextTick(revealObserve))
 
 const loadSourceSchedules = async () => {
   schedLoading.value = true
@@ -764,6 +741,7 @@ const createDataSource = async () => {
     showCreateDsModal.value = false
     createDsForm.value = { name: '', display_name: '', category: '', description: '', sort_order: 0, status: true }
     loadDataSources()
+    loadSourceConfigs()
     loadPlansDataSources()
   } catch (e) { toast(e.message, 'error') } finally { creatingDs.value = false }
 }
@@ -809,6 +787,7 @@ const deleteDataSource = (ds) => {
   adminApi.deleteDataSource(ds.id).then(() => {
     toast('已删除', 'success')
     loadDataSources()
+    loadSourceConfigs()
     loadPlansDataSources()
   }).catch(e => toast(e.message, 'error'))
 }
@@ -838,7 +817,7 @@ const saveSourceConfigs = async () => {
   savingConfig.value = true
   try {
     await adminApi.updateSourceConfigs(sourceConfigs.value)
-    toast('默认地址已保存', 'success')
+    toast('地址已保存', 'success')
     sourceConfigDirty.value = false
   } catch (e) {
     toast(e.message, 'error')

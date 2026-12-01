@@ -31,9 +31,11 @@ import {
   hashPassword,
 } from '@loomproxy/store'
 import { createPoolRuntime } from '@loomproxy/pool'
-import { SourceRegistry } from '@loomproxy/source-kit'
+import { SourceRegistry, createFetchFacade } from '@loomproxy/source-kit'
 import { SourceHost } from '@loomproxy/source-host'
+import { CommentClient, CommentService, type CommentService as CommentServiceType } from '@loomproxy/comment'
 import { buildServer } from '@loomproxy/api'
+import { createCommentPorts } from './comment-adapter.ts'
 import type { FastifyInstance } from 'fastify'
 
 export type ComposeOptions = {
@@ -63,6 +65,7 @@ export type Composed = {
   schedules: DbSchedules
   kv: DbKv
   pools: ReturnType<typeof createPoolRuntime>
+  comment?: CommentServiceType
   quotaExtra: DbQuotaExtra
   sourceGroups: DbSourceGroups
   verification: DbVerification
@@ -244,6 +247,18 @@ export async function compose(opts: ComposeOptions = {}): Promise<Composed> {
   // 插件加载完再启动池（源的池声明在加载时登记，启动要等所有人就位）
   await pools.startAll()
 
+  // 评论服务：签名与会话由外部协议树适配，缺失时只关这三格端点，不影响服务启动
+  const commentPorts = await createCommentPorts({ config, logger: logger.child('comment'), settings, pools })
+  const comment = commentPorts
+    ? new CommentService({
+        client: new CommentClient({
+          ...commentPorts,
+          fetchFor: (action) => createFetchFacade(upstream, { source: 'fq_comment', action }),
+        }),
+        settings,
+      })
+    : undefined
+
   const app = buildServer({
     config,
     logger: logger.child('api'),
@@ -265,9 +280,10 @@ export async function compose(opts: ComposeOptions = {}): Promise<Composed> {
     schedules,
     kv,
     pools,
+    ...(comment ? { comment } : {}),
     quotaExtra,
     sourceGroups,
     verification,
   })
-  return { config, app, db, host, registry, settings, dataSources, users, roles, plans, sessions, apiKeys, callLogs, quota, sourceConfigs, blockedIPs, devices, nameCache, schedules, kv, pools, quotaExtra, sourceGroups, verification }
+  return { config, app, db, host, registry, settings, dataSources, users, roles, plans, sessions, apiKeys, callLogs, quota, sourceConfigs, blockedIPs, devices, nameCache, schedules, kv, pools, ...(comment ? { comment } : {}), quotaExtra, sourceGroups, verification }
 }

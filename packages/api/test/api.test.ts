@@ -20,12 +20,14 @@ import {
   DbRoles,
   DbSessions,
   DbSettings,
+  DbSourceConfigs,
   DbUsers,
   seedBuiltinSettings,
   InMemorySettings,
   SqliteDb,
 } from '@loomproxy/store'
 import { SourceHost } from '@loomproxy/source-host'
+import type { CommentService } from '@loomproxy/comment'
 import { buildServer, signToken, TOKEN_COOKIE } from '../src/index.ts'
 import { RateLimiter } from '@loomproxy/gate'
 
@@ -117,6 +119,7 @@ async function makeApp() {
   const quotaExtra = new DbQuotaExtra(db, quota)
   const blockedIPs = new DbBlockedIPs(db)
   const devices = new DbDevices(db)
+  const sourceConfigs = new DbSourceConfigs(db)
   for (const r of [
     { code: 'admin', name: '管理员', description: '' },
     { code: 'user', name: '用户', description: '' },
@@ -134,7 +137,12 @@ async function makeApp() {
   quota.grant(plan.id, 'source', 'demo_one', 100)
   const app = buildServer({
     config, logger, upstream, host, dataSources, settings, limiter,
-    users, roles, plans, sessions, apiKeys, callLogs, nameCache, quota, quotaExtra, sourceGroups, blockedIPs, devices,
+    comment: {
+      bubbles: async () => ({ bubbles: [{ index: 1, count: 2 }] }),
+      comments: async () => ({ common_list_info: { cursor: '', has_more: false, total: 1 }, data_list: [] }),
+      replies: async () => ({ reply_list: [] }),
+    } as unknown as CommentService,
+    users, roles, plans, sessions, apiKeys, callLogs, nameCache, quota, quotaExtra, sourceGroups, blockedIPs, devices, sourceConfigs,
   })
   return { app, root, config, host, db, callLogs, nameCache, users, quota, plans, quotaExtra, blockedIPs, dataSources, sessions, apiKeys, roles, settings }
 }
@@ -195,6 +203,26 @@ test('/datasources：只列已加载且启用的源，形状与 Go 版一致', a
     assert.equal(item['media_type'], 'novel')
     assert.deepEqual(item['search_tab'], [{ tab_type: 3, bd_id: '2', name: '小说', media_type: 'novel' }])
     assert.deepEqual(item['files'], [])
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('/datasources：下发源分组 group/group_id（书源「源站自定义」面板按此分 tab）', async () => {
+  const { app, root, db } = await makeApp()
+  try {
+    // 建组并把 demo_one 拉入：与线上 source_groups / data_sources.group_id 同形
+    const { DbSourceGroups, DbQuota } = await import('@loomproxy/store')
+    const groups = new DbSourceGroups(db, new DbQuota(db))
+    const g = groups.create({ name: '小说', sort_order: 1 })
+    groups.setMembers(g.id, ['demo_one'])
+    const body = (await app.inject({ method: 'GET', url: '/datasources' })).json() as {
+      data: Array<Record<string, unknown>>
+    }
+    const item = body.data.find((x) => x['id'] === 'demo_one')!
+    assert.equal(item['group'], '小说', 'group=组名（源站面板 tab 标题）')
+    assert.equal(item['group_id'], g.id, 'group_id=组序（面板 tab 排序）')
   } finally {
     await app.close()
     rmSync(root, { recursive: true, force: true })
@@ -1441,6 +1469,30 @@ test('/admin/settings 形状：items + sensitive_keys（面板读 resp.items，�
   }
 })
 
+test('地址只剩平台写入口：/admin/source-configs 可写，个人级 /user/source-configs 已移除', async () => {
+  const { app, root } = await makeApp()
+  try {
+    const adminH = { authorization: `Bearer ${adminToken()}` }
+    const userH = { authorization: `Bearer ${userToken()}` }
+    const put = await app.inject({
+      method: 'PUT', url: '/admin/source-configs', headers: adminH,
+      payload: { configs: [{ source_name: 'demo_one', base_url: 'https://example.test/api' }] },
+    })
+    assert.equal(put.statusCode, 200)
+    const list = await app.inject({ method: 'GET', url: '/admin/source-configs', headers: adminH })
+    assert.equal(list.statusCode, 200)
+    assert.ok((list.json() as { data: Array<{ source_name: string; base_url: string }> }).data
+      .some((c) => c.source_name === 'demo_one' && c.base_url === 'https://example.test/api'))
+
+    // 个人级入口连路由都没有：GET 落到数据面 catch-all 的 404，PUT 直接 notFound
+    assert.equal((await app.inject({ method: 'GET', url: '/user/source-configs', headers: userH })).statusCode, 404)
+    assert.equal((await app.inject({ method: 'PUT', url: '/user/source-configs', headers: userH, payload: { configs: [] } })).statusCode, 404)
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('数据源 PATCH/DELETE：级联清引用，历史日志保留', async () => {
   const { app, root, settings, quota, plans, quotaExtra, dataSources, db, callLogs, nameCache } = await makeApp()
   try {
@@ -1466,13 +1518,12 @@ test('数据源 PATCH/DELETE：级联清引用，历史日志保留', async () =
     assert.equal(patched.statusCode, 200)
     assert.equal(settings.get('rank_public_sources'), 'demo_3')
 
-    // 造齐各种引用：套餐授权 / 接口成本 / 用户覆盖 / 源配置 / 名称缓存 / 榜单名单
+    // 造齐各种引用：套餐授权 / 接口成本 / 用户覆盖 / 平台地址 / 名称缓存 / 榜单名单
     const planId = plans.list()[0]!.id
     quota.grant(planId, 'source', 'demo_3', 10)
     quotaExtra.upsertCostPlan({ plan_id: planId, group_code: 'demo_3', interface: 'search' })
     quota.setOverride(2, 'source', 'demo_3', 5)
     db.run('INSERT INTO platform_source_configs (source_name, base_url, updated_at) VALUES (?,?,?)', 'demo_3', 'https://x', 'now')
-    db.run('INSERT INTO user_source_configs (user_id, source_name, base_url, updated_at) VALUES (?,?,?,?)', 2, 'demo_3', 'https://y', 'now')
     nameCache.rememberBook('demo_3', 'b1', '书名')
     callLogs.append({ username: 'u', ip: '1.1.1.1', source: 'demo_3', action: 'search', status: 200, latency_ms: 1, in_band_error: false, in_band_reason: '', in_band_code: '', keyword: '', book_name: '', chapter_title: '', book_ident: '', chapter_ident: '', media_type: 'novel', result_count: 1, content_withheld: false, plugin_version: '1.0' })
 
@@ -1487,7 +1538,6 @@ test('数据源 PATCH/DELETE：级联清引用，历史日志保留', async () =
     assert.equal(quota.overridesOf(2).some((o) => o.target === 'demo_3'), false)
     assert.equal(db.get('SELECT COUNT(*) n FROM quota_cost_plans WHERE group_code=?', 'demo_3')?.n, 0)
     assert.equal(db.get('SELECT COUNT(*) n FROM platform_source_configs WHERE source_name=?', 'demo_3')?.n, 0)
-    assert.equal(db.get('SELECT COUNT(*) n FROM user_source_configs WHERE source_name=?', 'demo_3')?.n, 0)
     assert.equal(nameCache.lookupBook('demo_3', 'b1'), '')
     // 历史是账本，不跟着删
     assert.equal(callLogs.page({ source: 'demo_3', page: 1, pageSize: 20 }).total, 1)
@@ -1579,6 +1629,44 @@ test('分组：列表回 {groups, ungrouped_count}（面板读 res.groups）+ �
     assert.equal(after.data.groups.find((g) => g.id === gid)?.member_count, 1)
     assert.equal(after.data.ungrouped_count, 0)
     void dataSources
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('评论服务端点：鉴权开关、信封形状与参数校验', async () => {
+  const { app, root, settings } = await makeApp()
+  try {
+    const anonymous = await app.inject({ method: 'GET', url: '/api/paragraph/bubbles?book_id=b&item_id=c' })
+    assert.equal(anonymous.statusCode, 401)
+
+    // 关掉评论鉴权后匿名可读，但限频与黑名单仍在（治理面板读数不受影响）
+    settings.set('fq_comment_auth_required', 'false')
+    const open = await app.inject({ method: 'GET', url: '/api/paragraph/bubbles?book_id=b&item_id=c' })
+    assert.equal(open.statusCode, 200)
+    settings.set('fq_comment_auth_required', 'true')
+
+    const H = { authorization: `Bearer ${userToken()}` }
+    const bubbles = await app.inject({ method: 'GET', url: '/api/paragraph/bubbles?book_id=b&item_id=c', headers: H })
+    assert.equal(bubbles.statusCode, 200)
+    assert.deepEqual(bubbles.json(), { code: 0, msg: 'ok', data: { bubbles: [{ index: 1, count: 2 }] } })
+
+    const comments = await app.inject({ method: 'GET', url: '/api/chapter_comments?book_id=b&item_id=c&para_index=0', headers: H })
+    assert.equal(comments.statusCode, 200)
+    assert.equal((comments.json() as { data: { common_list_info: { total: number } } }).data.common_list_info.total, 1)
+
+    const missing = await app.inject({ method: 'GET', url: '/api/comment_replies?book_id=b&item_id=c', headers: H })
+    assert.equal(missing.statusCode, 400)
+
+    const status = await app.inject({
+      method: 'GET', url: '/admin/comment/status',
+      headers: { authorization: `Bearer ${adminToken()}` },
+    })
+    assert.equal(status.statusCode, 200)
+    assert.equal((status.json() as { data: { assembled: boolean } }).data.assembled, true)
+    const denied = await app.inject({ method: 'GET', url: '/admin/comment/status', headers: H })
+    assert.equal(denied.statusCode, 403)
   } finally {
     await app.close()
     rmSync(root, { recursive: true, force: true })

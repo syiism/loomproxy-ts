@@ -17,6 +17,7 @@
     "test": "node --test \"packages/*/test/*.test.ts\" \"plugins/*/test/*.test.ts\" \"packages/pool/test/*.test.ts\" \"apps/*/test/*.test.ts\"",
     "dev": "node --watch apps/server/src/main.ts",
     "probe:fq": "node tools/plugin-run.mjs fq_novel search query=三体",
+    "probe:comment": "node tools/comment-run.mjs",
     "check:web": "pnpm -F @loomproxy/web build",
     "dev:web": "pnpm -F @loomproxy/web dev",
     "check:web-contract": "node tools/check-web-contract.mjs",

@@ -1,0 +1,7 @@
+#AOCI-ROOT-MANIFEST: 1
+#Format-Version: cognition-volumes/v1
+#Locale: zh-CN
+#Project: loomproxy-ts：Go 版 LoomProxy 的 Node/TypeScript 重写，六层单向依赖的网关；提供源插件热更新、鉴权与额度限额、调用明细观测，以及原样搬入的 Vue 管理面板。
+#Global-Invariants: 契约不许漂：数据面裸对象、控制面 {code,msg,data}、字段名与 omitempty→undefined 逐字照抄；依赖只许 contract→kernel→store/source-kit→gate/source-host→api→apps/server，插件只 import type 且上游只走 ctx.fetch；不许 Go 代码，改完跑 pnpm run check，代码与方案页同批更新；限额即授权，只有成功非带内失败才记账。
+#Volume: id=meta kind=meta path=aoci.meta.txt format=meta-v1 depends=- state=enabled
+#Volume: id=code kind=code path=aoci.code.txt format=object-fras-v2 depends=meta state=enabled

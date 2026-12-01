@@ -5,6 +5,7 @@
   "private": true,
   "dependencies": {
     "@loomproxy/api": "workspace:*",
+    "@loomproxy/comment": "workspace:*",
     "@loomproxy/contract": "workspace:*",
     "@loomproxy/kernel": "workspace:*",
     "@loomproxy/source-host": "workspace:*",

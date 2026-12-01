@@ -96,7 +96,6 @@ function writes(r) {
   r.blockedIPs.add('9.9.9.9', 'test2') // 更新
   // 源配置
   r.sourceConfigs.setPlatform('src1', 'https://x')
-  r.sourceConfigs.setUser(uid, 'src1', 'https://y')
   // 分组
   const g = r.sourceGroups.create({ name: 'g1', sort_order: 1 })
   r.sourceGroups.setMembers(g.id, ['src1'])
@@ -137,7 +136,6 @@ function reads(r, kind) {
       ? r.db.all('SELECT ip,note AS reason FROM blocked_ips ORDER BY ip')
       : r.db.all('SELECT ip,reason FROM blocked_ips ORDER BY ip'),
     platformCfg: r.sourceConfigs.platform(),
-    userCfg: r.sourceConfigs.user(uid),
     groups: r.sourceGroups.list().map(g => ({ name: g.name, sort_order: g.sort_order })),
     pool: r.db.all('SELECT pool,ident,status,total_quota,used_quota,note FROM pool_devices ORDER BY pool,ident'),
     kv: r.kv.get('k'),

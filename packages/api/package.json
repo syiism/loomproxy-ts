@@ -6,6 +6,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@loomproxy/comment": "workspace:*",
     "@loomproxy/contract": "workspace:*",
     "@loomproxy/gate": "workspace:*",
     "@loomproxy/kernel": "workspace:*",

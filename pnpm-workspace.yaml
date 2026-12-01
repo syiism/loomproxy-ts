@@ -1,6 +1,7 @@
 packages:
   - "packages/contract"
   - "packages/kernel"
+  - "packages/comment"
   - "packages/store"
   - "packages/source-kit"
   - "packages/pool"

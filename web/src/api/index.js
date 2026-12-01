@@ -82,6 +82,13 @@ export const adminApi = {
   createSetting: (payload) => request('/admin/settings', { method: 'POST', body: payload }),
   updateSetting: (key, value) => request('/admin/settings/' + encodeURIComponent(key), { method: 'PUT', body: { value } }),
   deleteSetting: (key) => request('/admin/settings/' + encodeURIComponent(key), { method: 'DELETE' }),
+  // 评论治理：状态读数与三条真网探针端点（沿用 comment-viewer 内置路径）
+  commentStatus: () => request('/admin/comment/status'),
+  commentBubbles: ({ book_id, item_id }) => request('/api/paragraph/bubbles', { query: { book_id, item_id } }),
+  commentList: ({ book_id, item_id, para_index = 0, cursor = '', count = 20, sort = 1 }) =>
+    request('/api/chapter_comments', { query: { book_id, item_id, para_index, cursor, count, sort } }),
+  commentReplies: ({ comment_id, book_id, item_id, cursor = '', count = 20 }) =>
+    request('/api/comment_replies', { query: { comment_id, book_id, item_id, cursor, count } }),
   // 额度套餐与限制
   listPlans: () => request('/admin/quotas/plans'),
   createPlan: (payload) => request('/admin/quotas/plans', { method: 'POST', body: payload }),
@@ -199,8 +206,6 @@ export const miscApi = {
 }
 
 export const userConfigApi = {
-  listSourceConfigs: () => request('/user/source-configs'),
-  updateSourceConfigs: (configs) => request('/user/source-configs', { method: 'PUT', body: { configs } }),
   redeem: (code) => request('/user/redeem', { method: 'POST', body: { code } }),
   getImportConfig: () => request('/user/import-config'),
 }

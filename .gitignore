@@ -22,3 +22,7 @@ WORKLOG.md
 !tools/data/
 !tools/data/static/
 !tools/data/static/**
+
+# AOCI agent host integration (machine-bound; do not commit)
+.pi/mcp.json
+.pi/mcp.json.backup.*

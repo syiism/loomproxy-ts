@@ -88,7 +88,7 @@ TS 侧的落点（2026-11-18 补齐）：`packages/api/src/dispatch.ts` 的数�
 | 60 | ipblock | 全局 | IP 黑名单 + 自动拉黑计数 |
 | 100 | apiauth | `AuthRequired` 路由 | 四形态鉴权 |
 | 200 | monitor | 数据面路由 | 调用明细/计数（**早于** 400/500/600，否则 403/429 不见） |
-| 300 | baseurl | 数据面路由 | `baseUrl` 解析（用户配置 → 平台配置 → 源默认）+ SSRF 校验 |
+| 300 | baseurl | 数据面路由 | `baseUrl` 解析（平台配置 → 源默认）+ SSRF 校验；个人级地址已随待办移除 |
 | 350 | reqparams | 数据面路由 | 按 `SourceMeta.RequiredParams` 校验，缺 → 400 |
 | 400 | access | 数据面路由 | 源启用 + 套餐授权（= 有没有那行限额） |
 | 500 | billing | 数据面路由 | 成本配置/额度预检；上游成功后扣减（同内容 300s 去重） |
@@ -104,7 +104,7 @@ Monitor 早于 Access/Billing/RateLimit；IPBlock 晚于 CORS；RequiredParams �
 1. 只注入 handler 自己声明的 `QueryParams`，其余 query 一律忽略（不是"全量透传"）。
 2. 值**永远是字符串**，不做数字转换（`param-assert-check` 就是钉这条）。
 3. 空串不注入（键都不出现）；`GetParam` 取不到返回 `""`。
-4. `baseUrl`：query 里没有就从 `middleware.CtxResolvedBaseURL` 取（用户配置→平台配置→源默认）。
+4. `baseUrl`：query 里没有就从 `middleware.CtxResolvedBaseURL` 取（平台配置→源默认；用户级地址已移除）。
    源声明 `FixedBaseURL` 时路由**不接收** `baseUrl`，也不做 SSRF 校验。
 5. `__uid`：平台注入的当前用户 ID（数字），源可以读来做按用户隔离。
 6. `_` 前缀是平台保留字（`_datafile_parts` 等），源不许声明。
@@ -166,8 +166,14 @@ Monitor 早于 Access/Billing/RateLimit；IPBlock 晚于 CORS；RequiredParams �
 | GET | `/data`, `/data/:source`, `/data/:source/:name` | 静态字典 |
 | GET | `/endpoints` | 按套餐裁剪的端点清单（必须登录归属，401 文案见 §3） |
 | GET | `/announcement` | `{content, maintenance}` |
+| GET | `/api/paragraph/bubbles?book_id=&item_id=` | 评论域：番茄段落评论气泡计数，回 `{bubbles:[{index,count}]}`（控制面信封） |
+| GET | `/api/chapter_comments?book_id=&item_id=&para_index=&cursor=&count=&sort=` | 评论域：段评/章评列表，形状对齐 comment-viewer 的 paragraph adapter |
+| GET | `/api/comment_replies?comment_id=&book_id=&item_id=&cursor=&count=` | 评论域：二级回复列表，形状对齐 viewer 的 defaultParseReplyResponse |
+| GET | `/admin/comment/status` | 评论治理面板只读状态：是否装配、开关、段号偏移、每 IP 限频与三条端点清单；仅管理员 |
 
 **CORS**：网关定位为任意来源可带 Cookie 调用。`onRequest` 回显请求的 `Origin`（不写 `*`——规范不允许 `*` 配 credentials）、带 `Access-Control-Allow-Credentials: true`；`OPTIONS` 预检直接 204，放行 GET/POST/PUT/PATCH/DELETE/OPTIONS 与常用鉴权头。
+
+三条 `/api/*` 评论端点属于**新治理域**，不占五动作数据面契约：默认要求登录会话（env 静态键不算身份）；设置项 `fq_comment_auth_required=false` 时可匿名调用，但 IP 黑名单与每 IP 限频始终生效，`/admin/comment/status` 仍只给管理员。成功仍取 `payload.data`，失败是控制面 `{code,msg}`。协议树缺失或设置项关闭时回 501，不返回空列表。
 
 ### 6.2 用户域
 
@@ -180,11 +186,15 @@ Monitor 早于 Access/Billing/RateLimit；IPBlock 晚于 CORS；RequiredParams �
 | GET/POST/DELETE | `/apikey`、`/apikey/:id` | `apikeyApi.{list,create,revoke}` |
 | GET | `/quota/dashboard` `/quota/usage-logs` `/quota/transfers` | `quotaApi.{dashboard,myUsageLogs,myTransfers}` |
 | POST / DELETE | `/quota/transfer`、`/quota/transfers` | `transfer` / `clearTransfers`（**只认会话**） |
-| GET / PUT | `/user/source-configs` | `userConfigApi.*` |
 | GET | `/user/import-config` | `getImportConfig` |
 | POST | `/user/redeem` | `redeem` |
 | GET / POST | `/verify/config`、`/verify/send` | `verifyConfig` / `sendVerifyCode` |
 | GET | `/rank/boards` | `rankBoards`（放行范围按设置 `rank_public_sources`） |
+
+> 个人级 `/user/source-configs`（GET/PUT）与 `user_source_configs` 表已按待办移除：地址只在管理域
+> `/admin/source-configs` 维护，面板把它拼进「数据源列表」的地址栏；回落链收敛为「平台 → 源内置」。
+> 老库在 `SqliteDb.migrate()` 里连表带个人数据一起清，别只藏 UI 留孤儿行；
+> MySQL 后端按既定口径不自动 DDL，旧表可能还在库里，但已没有任何读写路径。
 
 ### 6.3 管理域（`/admin`，`AdminRequired()`）
 

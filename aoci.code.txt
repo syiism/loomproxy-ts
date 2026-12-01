@@ -1,0 +1,275 @@
+#AOCI-CODE-VOLUME: 1
+
+===/<repository>/===
+.env.example[FC7M]: F:列出实现里真有人读的环境键与默认值，可直接复制为 .env | R:code:packages/kernel/src/config.ts,code:apps/server/src/compose.ts | A:键名与默认值以 config.ts 的 DEFAULTS 为唯一真源；值后不能写行内注释（只按等号切分）；环境变量优先于 .env，被覆盖时只打印键名不打印值 | S:相对路径按 cwd 解析，换目录启动等于换库；声明了但没人读的键等于没配；ADMIN_PASSWORD 只用于创建，改密后看 kv_state 来源标记
+.gitattributes[FV4T]: F:声明文本检出统一为 LF，避免跨平台换行改写基线字节 | R:- | A:所有文本 text=auto eol=lf，二进制由 Git 自动识别 | S:AOCI 基线按原始字节校验，autocrlf 会把全树判成 stale
+.gitignore[FV6S]: F:排除依赖、构建产物、密钥、日志与本地工作笔记，放行 .env.example 与静态字典正本 | R:- | A:node_modules/dist/data/*.log/.env* 不入库；WORKLOG.md 与 .worklog/ 是本地笔记；tools/data/static 是源码数据不能被通用 data/ 规则忽略 | S:插件目录暂不纳管 Git，只保留 .gitkeep；.pi/mcp.json 不入库
+AGENTS.md[SG9L]: F:仓库级执行纪律：分层、契约、源码即插件、测试门禁与各层判据，并载明 AOCI 认知使用与收尾规则 | R:code:tools/check-layers.mjs,code:README.md,code:docs/方案/迁移-TS-1-接口契约.md | A:硬约束为不许 Go 代码、依赖只许向下、契约不许漂、Node strip-only；改完跑 pnpm run check；代码与方案页必须同批更新 | S:关键变更要写清症状→真因→判据；本地 WORKLOG 不入库；AOCI 托管区块由机器签发流程维护，不能覆盖本文件的执行纪律
+LICENSE[SZ6M]: F:AGPL-3.0 全文，声明项目以 AGPL-3.0-or-later 开源 | R:code:package.json | A:允许复制、修改与分发；网络服务端修改须按第 13 条向用户提供对应源码；不担保、不担责 | S:网络服务端修改的第 13 条义务实际生效，不能只按桌面软件许可证理解
+README.md[SG8M]: F:项目入口说明：分支定位、目录分层、命令、已落地切片、外部协议依赖、JWT 与管理员口令口径、许可边界，并索引评论服务方案页 | R:code:docs/方案/迁移-TS-1-接口契约.md,code:AGENTS.md,code:docs/方案/评论服务.md | A:从这里开始/这是什么/目录/命令/本轮切片/外部依赖/JWT 互认/管理员口令/边界 | S:面板挂根路径，/panel 已退役 301；探针是 /health；fq 与评论服务的签名会话都复用外部实现，不抄进本仓；评论鉴权可用 fq_comment_auth_required 关闭但限频仍在
+package.json[FV8S]: F:根 workspace 脚本与依赖：check 聚合门禁、node --test 用例、插件探针与评论探针 | R:code:tools/check-layers.mjs,code:packages/api/package.json | A:check=分层、字典、tsc、面板构建、面板契约与用例；probe:fq 与 probe:comment 真连上游；Node>=24、pnpm 10.33 | S:用例不连网与 DB；两个探针会真连上游不能进 test；面板构建产物由 server 托管
+pnpm-workspace.yaml[FV6T]: F:pnpm workspace 包清单：packages 各包、apps 与 web，含新增 comment 包 | R:code:package.json | A:workspace 包路径 | S:新增 workspace 包必须登记到这里
+tsconfig.json[FC8T]: F:TS 配置：es2023、strict、verbatimModuleSyntax、路径别名与 include 范围，含 comment 别名 | R:code:package.json | A:@loomproxy/* 指到各包 src/index.ts；include 覆盖 packages/plugins/apps/tools | S:Node strip-only 要求类型导入用 import type 且不许构造器参数属性；tsc 只做类型检查不产出
+
+===/<repository>/apps/server/===
+package.json[FV5T]: F:server 应用的 workspace 清单，声明对全部 packages 的依赖 | R:code:package.json,code:apps/server/src/compose.ts | A:@loomproxy/api/comment/contract/kernel/source-host/source-kit/store/pool | S:唯一装配点在 apps/server；新增包先在 check-layers 登记
+
+===/<repository>/apps/server/src/===
+comment-adapter.ts[IN8T]: F:评论服务宿主适配：定位外部协议树、准备会话池环境、注入签名与会话端口 | R:code:apps/server/src/compose.ts,code:packages/comment/src/ports.ts | A:FQ_SESSION_POOL 与 FQWEB_SESSION 准备；fanqieSignHeaders、ensureSession/invalidateSession 与 fq_device 池 report 接线 | S:协议树缺失只关三格端点并 warn，不影响启动；签名算法不进本仓；运行态文件放 _runtime 不被 /data 列出
+compose.ts[AW9L]: F:装配纯函数：读 env、建库迁移、播种、插件扫描、池启动、评论服务接线、buildServer；main 与用例共用同一条路径 | R:code:apps/server/src/main.ts,code:packages/api/src/server.ts,code:packages/store/src/seed.ts | A:返回 config/app/db/host/registry/settings 等全部依赖；DB_TYPE=mysql 显式才用 MySQL；播种角色、免费套餐、管理员与内置设置；注入 CommentService | S:管理员口令来源标记决定重启后 env 是否覆盖：generated/env 可由 env 接管，panel 不擅改；新源首次出现才补内置套餐授权，删掉的授权不复活；成本行由 onPluginActive 在扫描与安装同路径登记；启动日志必须打印库路径与管理员名
+main.ts[EW8M]: F:进程入口：加载 .env、compose、监听（含 systemd socket）、插件目录 watch 热更新与优雅停机 | R:code:apps/server/src/compose.ts,code:packages/kernel/src/shutdown.ts | A:loadEnv 环境优先并只告警被覆盖键名；watch 变更 debounce 300ms 只 reload 单个 code；schedules 每 60 秒一拍；LISTEN_FDS=1 时从 fd 3 接管 | S:systemd 激活必须用 listen({fd})，listen(number) 会变成监听端口；暂存目录 .staging-* 不是插件要跳过；被环境变量覆盖的键只打印键名
+
+===/<repository>/docs/方案/===
+源插件编写范式.md[SE8M]: F:一源一插件的现行规范：SDK 2 目录结构、manifest 字段、硬约束、三种转写形态、测试与上线 | R:code:docs/方案/迁移-TS-4-源插件与热更新.md,code:packages/contract/src/plugin.ts | A:源码即插件单版本，version 写在 manifest；SDK helper 由宿主注入，插件只 import type；normalize.ts 是唯一映射点；改插件必 bump version | S:插件目录不许有版本目录、deps、node_modules 或软链；上游只走 ctx.fetch；fq_novel 的 protocol 树必须随包；SDK 1 插件不再加载
+评论服务.md[SN8T]: F:评论服务接口清单与设计正本：三条番茄上游接口、网关端点、分层、不变量、验证与真网探针事实 | R:code:packages/comment/src/index.ts,code:packages/api/src/routes-comments.ts,code:tools/comment-run.mjs | A:上游公共约定、三条业务接口、网关端点、分层依赖、包内职责、不变量与验证 | S:签名与会话不复制进本仓；端点默认需登录但 fq_comment_auth_required 可关；治理读数不受影响；协议树缺失回 501 不假造空数据
+迁移-TS-1-接口契约.md[SN9M]: F:冻结 Go 版对外 HTTP 面并登记评论域端点、CORS 口径与已移除的个人地址契约：信封、鉴权、中间件顺序、参数注入、状态码 | R:code:docs/方案/迁移-TS-2-base字段协议.md,code:packages/api/src/routes.ts | A:控制面 {code,msg,data}、数据面裸对象、data_files 原始字节三种信封不许合并；字段名逐字照抄；omitempty→undefined；面板只认 data；个人级 /user/source-configs 已移除 | S:评论端点默认要求登录，fq_comment_auth_required=false 可匿名但 IP 黑名单与限频始终生效；admin/comment/status 仅管理员可读；探针 /health；个人地址已移除，MySQL 旧表无读写路径
+迁移-TS-2-base字段协议.md[SD9L]: F:数据形状唯一真源：SourceMeta 声明位、五动作 DTO、取数签名、号池、观测字段、配置键与启动时序 | R:code:packages/contract/src/index.ts,code:docs/方案/迁移-TS-1-接口契约.md | A:声明位逐字段照抄；DTO 字段顺序即序列化顺序；omitempty→undefined；exp 可缺省；插件化后声明位落到 manifest 而形状不变 | S:bookTypeCode 缺失不等于 0；章节名缓存键是书标识加章标识的复合键；content_withheld=1 是用户关留存不是没抽到；只有登录用户且成功非带内失败才记额度，成本行 cost=0 也必须有行
+迁移-TS-3-漏斗分层与包边界.md[SG9M]: F:六层单向依赖的架构正本：依赖矩阵、三条规则、每层单独跑通判据、门禁换血与迁移顺序，含新增 L3 评论服务 | R:code:tools/check-layers.mjs,code:docs/方案/迁移-TS-4-源插件与热更新.md | A:contract→kernel→store/source-kit→gate/source-host/comment→api→apps/server；source-kit 不 import store；api 不认识具体源；唯一装配点 apps/server | S:实际判据以 tools/check-layers.mjs 为准；评论包只依赖 contract/kernel/source-kit，签名与会话由宿主注入；插件 src 只能 import type；不许 Go 代码；各层用例不连真实上游、MySQL 或 Redis
+迁移-TS-4-源插件与热更新.md[SE9M]: F:插件化与热更新方案：原子换代、失败留老代、worker 隔离、注册表现取、运行期声明落地与安全边界 | R:code:docs/方案/源插件编写范式.md,code:packages/source-host/src/host.ts | A:catch-all 派发；registryGeneration 进 /datasources 缓存键；manifest 与 sdk_version 校验；zip 安装只管理员；失败保留老代并标 failed；个人地址表已退役 | S:请求进门取一次代与 handler 持有到结束，换代只影响之后新请求；data_sources 是配置主体、插件是事实来源，upsert 不覆盖管理员改的字段；不提供从 URL 安装；服务无 rollback 端点
+
+===/<repository>/docs/===
+静态数据清单.md[SD6S]: F:静态字典正本、生成物与线上副本的对应表，管理页标签规则与变更规矩 | R:code:tools/gen-static-dicts.mjs,code:packages/api/src/admin/static-files.ts | A:tools/data/static 是正本，生成 plugins 内 generated.ts，线上 data/<source>；退役归档 data/_archive | S:_runtime 与 _archive 不算静态字典；管理页改的是线上副本，仓库正本要单独提交
+
+===/<repository>/packages/api/===
+package.json[FV6T]: F:api 包导出 src/index.ts 并声明对下层包的依赖 | R:code:package.json,code:packages/api/src/index.ts | A:依赖 comment/contract/gate/kernel/source-host/source-kit/store/pool 与 fastify | S:api 不许 import 具体源包；新增依赖先在 check-layers 登记
+
+===/<repository>/packages/api/src/admin/===
+account.ts[AI8L]: F:管理面账号域：总览、用户 CRUD 与角色套餐、软删恢复、重置密码、额度查询覆盖与转移、IP 黑名单、设备与安全限频读数 | R:code:packages/api/src/admin/shared.ts,code:packages/api/src/login-limiter.ts,code:packages/store/src/users.ts | A:GET /admin/stats/users/devices/security/attempts/blocked-ips；用户与角色的增删改；管理员重置密码写 admin_password_source=panel | S:内置管理员 id=1 不允许删除；VIP 是角色码不是套餐码；未授权源 effective=-1 表示无权限而非不限；覆盖只改提交的源、limit=0 删行；转移改日限额覆盖增量不回改已用量
+index.ts[AW7S]: F:管理面路由注册入口：装配共享上下文并挂载六个子域，未接域显式 501 | R:code:packages/api/src/admin/shared.ts,code:packages/api/src/admin/account.ts | A:注册账号、额度、数据源、监控、设置与静态文件六组路由；requireAdmin guard；榜单缓存按身份分键 | S:缓存键必须含身份段，否则未授权源热度会漏给普通用户；未接域回 notWired 而非成功空响应
+monitor.ts[AO8M]: F:管理面监控域：接口监控、明细分页、内容维度、趋势、报表 HTML 与公开榜 | R:code:packages/api/src/calls.ts,code:packages/api/src/admin/shared.ts | A:/admin/monitor、/history 的 plugin_version 筛选、/subjects、/trend、/report.html、/rank/boards 与 reset/backfill | S:total 是启动以来窗口计数、lifetime_total 是历史累计，不能混用；subjects 与榜单回 items 加 coverage 不是裸数组；公开榜只给名称与次数，白名单留空普通用户 403
+quota.ts[AB8L]: F:管理面额度域：套餐限额授权、用量流水、接口成本与套餐级限速、转移、卡密与个人额度看板 | R:code:packages/store/src/quota.ts,code:packages/store/src/quota-extra.ts | A:/admin/quotas/*、/usage-logs、/quota-costs/*、/quota/transfer(s)、/redeem-codes、/quota/dashboard | S:限额即授权，scope=source 的行同时决定可用与额度；批量授权要校验套餐与源名否则留下让源删不掉的垃圾行；转移只认会话不认 env 键；转移改覆盖增量不随日刷新回退
+settings.ts[AC7T]: F:管理面设置域：平台设置增删改查、书源导入状态与个人地址移除后的边界 | R:code:packages/store/src/settings.ts,code:packages/store/src/source-configs.ts | A:/admin/settings 回 items 加 sensitive_keys；/user/import-config 仍要登录；/user/source-configs 已从路由表移除 | S:响应键是 items 不是 list；源声明设置带 source 与 source_display；敏感键只写不回显；个人地址不再有用户端点
+shared.ts[AG7S]: F:管理面共享 helper：依赖类型、requireAdmin、额度视图形状、窗口起点与榜单白名单 | R:code:packages/api/src/auth.ts,code:packages/api/src/admin/index.ts | A:requireAdmin、三种转移视图、windowSince、rankPublicSet、setRankPublic、nextResetLabel、MONITOR_STARTED_AT | S:浏览器请求管理员文档 302 到登录，接口仍 403；榜单白名单在设置 rank_public_sources 不是源列
+source.ts[AC8M]: F:管理面数据源域：源配置位、平台地址、分组、定时启停与号池快照 | R:code:packages/store/src/data-sources.ts,code:packages/api/src/admin/shared.ts | A:/admin/data-sources 投影插件安装态；/source-configs、/source-groups、/source-schedules、/pools；面板把平台地址并进列表地址栏 | S:新增源只登记配置位，没装插件前数据面 404；源码只许小写字母数字下划线；删源走 removeWithRefs 级联清授权与平台地址，历史流水保留；地址唯一写入口在平台端
+static-files.ts[AD7M]: F:管理面静态文件：在 DATA_DIR 下按源列表、读写、改名、删除 JSON 字典与 legado 书源 | R:code:docs/静态数据清单.md,code:packages/api/src/admin/index.ts | A:/admin/static-files 与 /:source/:name、/move、/rename-source；管理员限定，路径白名单校验 | S:源名只许字母数字下划线连字符，文件名禁 .. 与隐藏名；_runtime 与 _archive 跳过；PUT 先写临时文件再 rename
+
+===/<repository>/packages/api/src/===
+auth.ts[II9M]: F:鉴权四形态：Bearer、query token、Cookie、API Key，JWT HMAC-SHA256 签发校验与身份解析 | R:code:packages/api/src/dispatch.ts,code:packages/api/src/admin/shared.ts | A:signToken、verifyToken、tokenFromRequest、apiKeyFromRequest、resolveIdentity、issueToken、authCookie、isWhitelisted | S:claims 与 Go 同形 uid/username/jti/iat/iss/sub，不写 roles；本库有的 jti 必须现行有效，外来的按签名放行；env 静态键是匿名凭证，控制面拒收；Cookie 名 loomproxy_token 且 HttpOnly
+calls.ts[AO7T]: F:调用明细的请求级上下文与出口记账：WeakMap 挂 meta 并生成 CallLogRow | R:code:packages/api/src/dispatch.ts,code:packages/contract/src/calls.ts | A:trackCall、callMetaOf、toCallLogRow；记录 status、耗时、带内错误、媒介、标识与 plugin_version | S:标识从 subject 取而非 params，否则关留存的用户仍会从明细泄露读过的书
+context.ts[AG6T]: F:一次数据面请求的上下文字段：source、action、params、identity、ip、requestId、baseUrl、subject、status | R:code:packages/api/src/auth.ts,code:packages/api/src/dispatch.ts | A:RequestContext 类型，链上各段只添自己那格，handler 不读 HTTP 对象 | S:baseUrl 是用户级解析结果，FixedBaseURL 的源不消费
+dispatch.ts[AN9L]: F:数据面 /{source}/{action} 派发：现取注册表、中间件链、计费限流、出口改写与裸对象响应 | R:code:packages/gate/src/access.ts,code:packages/source-kit/src/registry.ts,code:packages/api/src/calls.ts,code:packages/api/src/scrub.ts | A:createDispatcher 与 dedupeReadout；参数校验、维护模式、鉴权、访问判定、额度预检、双维限流、handler、观测打标脱敏与记账 | S:每次请求现取 registry 而非启动期固化；鉴权先于访问判定；出口顺序观测→打标→脱敏不可换；带内失败不扣费；数据面裸对象不加 code/msg
+index.ts[AG5T]: F:api 包的公共导出面：汇总 auth、calls、dispatch、routes、routes-comments、server 等模块 | R:code:packages/api/package.json | A:export * 汇总，下游只依赖 @loomproxy/api 根入口 | S:新增模块必须在这里导出，否则 server 侧拿不到
+login-limiter.ts[KS7S]: F:登录防爆破内存限频：按 IP 记失败，连败 8 次或每分钟超 10 次锁 15 分钟，提供快照与定向解锁 | R:code:packages/api/src/admin/account.ts | A:lockedUntil、recordAttempt、snapshot、resetAttempts 与窗口常量 | S:进程重启清零；长期封禁走 blocked_ips 表；成功尝试只清连败不清窗口计数
+order.ts[FC7T]: F:中间件顺序常量：顺序是安全属性，不依赖注册先后 | R:code:docs/方案/迁移-TS-1-接口契约.md | A:requestId10/recovery20/logging30/cors40/cacheControl50/ipBlock60/apiAuth100/monitor200/baseUrl300/requiredParams350/access400/billing500/rateLimit600 | S:Monitor 早于 Access/Billing/RateLimit，IPBlock 晚于 CORS，RequiredParams 晚于 BaseURL
+params.ts[AN8T]: F:参数注入：只注入声明键、值永远字符串、空值不注入；必填缺失回400 | R:code:packages/contract/src/params.ts,code:packages/contract/src/plugin.ts | A:declaredParams 取 manifest.params 或标准集；buildParams 注入 baseUrl 与 __uid；missingRequired 校验 required_params | S:下划线前缀是平台保留键源不许声明；不让源返回带内 error 正文，200 会被当正文渲染
+routes-auth.ts[AI9M]: F:用户域路由：登录登出、注册找回、会话与密钥、资料与隐私同意 | R:code:packages/api/src/auth.ts,code:packages/api/src/verify.ts,code:packages/api/src/login-limiter.ts | A:/auth/login/logout/register/forgot-password/me/password/privacy/sessions 与 /apikey；登录写 HttpOnly Cookie 并建会话 | S:黑名单先于限频先于账号校验；角色不进 token 每次读库；注册角色与套餐来自设置且不能自封 admin；邮箱白名单优先后缀匹配；改密标记 panel 并踢其它会话；验证码未启用不校验、启用但存储缺失失败关闭
+routes-comments.ts[AN9S]: F:评论域三条 GET 端点与管理员状态读数：气泡、章节评论、二级回复，沿用 viewer 内置路径 | R:code:packages/api/src/server.ts,code:packages/comment/src/service.ts | A:鉴权开关、IP 黑名单、限频、参数校验；admin/comment/status 回装配/开关/鉴权/偏移/限频；成功 ok(data)，上游错误 502/504 | S:auth_required 关闭后匿名可读但限频与黑名单照旧；env 静态键不算身份；开关关闭或协议树缺失回 501；cursor/count/sort 透传前先校验
+routes-control.ts[AN9M]: F:公共控制面：/health、/datasources、/endpoints、/verify、/announcement、/data 与插件管理 | R:code:packages/api/src/routes.ts,code:packages/source-host/src/host.ts | A:datasources 按启用源与分组投影并带 search_tab/files；endpoints 要登录归属且多 count；/data 直接回 JSON 字节；插件 reload/install-package/enable/disable/unload/register 全管理员 | S:探针是裸对象且 / 是面板；endpoints 的 401 要说明必须带凭证；插件安装收 base64 zip 且 bodyLimit 16MB；_runtime 与 _archive 不列为静态字典
+routes.ts[AW7T]: F:控制面路由装配点：把配置、host、stores、comment 与 limiter 分给源清单、鉴权、管理面与评论域 | R:code:packages/api/src/server.ts,code:packages/api/src/admin/index.ts | A:registerControlRoutes 聚合 RouteDeps 并构造 ApiStores，dataSources 必须进 stores | S:缺哪个 store 就把对应端点回 501；dataSources 漏进 stores 会让 /admin/data-sources 永远空；评论服务未装配时三条端点回 501
+scrub.ts[AS8T]: F:带内错误正文脱敏：只改 contentType=error 的 data.message | R:code:packages/api/src/dispatch.ts,code:packages/contract/src/errors.ts | A:sanitizeUpstreamMsg 把含 URL 的文案换成通用提示；scrubInBandMsg 认规范 DTO 与松散对象 | S:必须与 observeCall 认同一组形状，否则监控标成带内失败却原样下发文案
+server.ts[EN9M]: F:Fastify HTTP 装配：静态路由优先、catch-all 派发、CORS、请求头、明细出口 hook、面板回退与评论域路由 | R:code:packages/api/src/dispatch.ts,code:packages/api/src/web.ts | A:querystringParser 强制字符串；onResponse 用 callMetaOf 记明细含 4xx/5xx；ledger 与 limiter 单例共享并注入评论路由；freePlanAllows 读 free 套餐授权 | S:5xx 统一文案不透 SQL 与堆栈；CORS 回显 Origin 而非星号（带 Cookie 凭证）；浏览器文档导航优先给面板但 API fetch 不受影响；查不到套餐时匿名失败关闭
+stores.ts[AD7T]: F:ApiStores 类型集合：所有存储依赖均可选，缺失域回 501 | R:code:packages/api/src/routes.ts | A:列出 users/roles/plans/sessions/settings/quota/callLogs/verification 等接口；notWired 生成 501 人话 | S:同一套路由要同时服务内存骨架与接库两种装配，用例不必拖整库
+verify.ts[AS8M]: F:场景化验证码：发码、校验不消费、业务成功后原子消费、配置下发 | R:code:packages/api/src/routes-control.ts,code:packages/api/src/routes-auth.ts | A:Issue/Check/Consume/verifyConfig/sceneEnabledFor；VerifyError 的 kind 映射 HTTP 状态码；mock 与 http 两种发码通道 | S:验证码明文只瞬时发送与 sha256 入库不进日志响应；先发后落库，发送失败不入库；Check 失败计次但成功后才 Consume；日限按 target 与 IP 任一达上限即拒
+web.ts[EU8S]: F:面板静态托管：挂根路径、SPA 回退、/panel 退役 301、资源长缓存 | R:code:apps/server/src/main.ts,code:packages/api/src/server.ts | A:PANEL_PATHS 与 isPanelDocument 用 Accept 区分页面和 API；assets 长缓存其余 no-cache；新增 admin/comments 也已登记 | S:文档页 report.html 不能被面板清单吞掉；注释里别写星号斜杠连写会提前结束块注释
+
+===/<repository>/packages/contract/===
+package.json[FV6T]: F:contract 包声明：唯一运行时依赖 zod，导出 src/index.ts | R:code:packages/contract/src/index.ts | A:纯类型与 schema，零 IO | S:不许在 contract 里读配置或发请求
+
+===/<repository>/packages/contract/src/===
+calls.ts[CD9S]: F:调用明细与内容维度榜的契约：字段逐字对齐 Go，plugin_version 支持换代归因 | R:code:packages/store/src/call-logs.ts,code:packages/api/src/admin/monitor.ts | A:CallLogRow/CallLogPage/SubjectItem/SubjectCoverageRow/RANK_BOARDS/SUBJECT_DIMS | S:visitors 是同源自内按访问者去重人数，requests 是条数，total 书名取人数其余取条数；加列要改契约页；字段按 rune 截断
+envelope.ts[CN9T]: F:三种信封：控制面 {code,msg,data}、失败 {code,msg}、带内错误 200 加 contentType=error | R:code:packages/api/src/server.ts | A:ok/fail 构造与 IN_BAND_REASONS 建议枚举 | S:数据面刻意不给信封类型，裸 DTO 多包一层就是改契约；code 取配置不是 HTTP 状态码副本；reason 只搬运不解释
+errors.ts[CR8T]: F:错误协议：AppError/UpstreamError/ClientCanceled 可判别，scrubQuery 脱敏签名 URL | R:code:packages/api/src/dispatch.ts,code:packages/kernel/src/logger.ts | A:isUpstreamError 用 instanceof；UpstreamError.statusCode=0 表示读或解析失败 | S:不许退化成字符串匹配；错误文案常内嵌 app_key、sig、device_sn，日志与下游都不得原样外泄
+index.ts[CG5T]: F:contract 包公共导出面：calls/envelope/errors/legado/media/params/plugin/pool/source-meta/subject/user | R:code:packages/contract/package.json | A:export * 汇总，供下游按包名引用 | S:新增 schema 必须在这里导出
+legado.ts[CN9S]: F:五动作 DTO 的 zod schema：搜索、详情、目录、正文、发现，字段名与键序逐字照抄 Go | R:code:docs/方案/迁移-TS-2-base字段协议.md | A:bookItem/searchResponse/bookDetail/chapterResponse/contentResponse/exploreResponse 六个 schema 与三个构造 helper | S:omitempty 用 undefined 不是 null；bookTypeCode 缺失不等于 0；source 与 kind 由出口统一打标；正文 data 是开放字典
+media.ts[KG8T]: F:媒介枚举与归一：novel/audio/comic/video，空串=未判定是合法状态 | R:code:packages/contract/src/legado.ts | A:mediaFromBookTypeCode 映射 0/4、1、2、3；mediaFromContentType 认规范词与本仓写法；mediaLabel | S:不许用默认值抹平空串；manga 与 image 归 comic，text 与 novel 归 novel
+params.ts[CN8T]: F:Params 类型：值永远字符串，__uid 是平台注入的数字例外 | R:code:packages/api/src/params.ts | A:paramString 缺键回空串；keywordOf 认 key/keyword/query/wd 四个别名 | S:数字断言是静默死代码；下划线前缀是平台保留键
+plugin.ts[CE9T]: F:插件 manifest schema：sdk_version/version/isolation/entry/params/meta 与动作标准参数表 | R:code:packages/contract/src/source-meta.ts,code:packages/source-host/src/host.ts | A:SDK_RANGE 为 ^2；ISOLATIONS 为 in-process 与 worker；ACTION_DEFAULT_PARAMS 给五动作默认注入键 | S:插件只做类型导入，SDK helper 宿主注入；manifest 是声明位唯一来源，入口再声明就是两份事实
+pool.ts[CW8T]: F:号池形状与设备持久化端口：状态机、额度、快照、三钩子与 DeviceStore | R:code:packages/pool/src/pool.ts,code:packages/store/src/pool-devices.ts | A:POOL_STATUS/POOL_KINDS/exhausted/remaining/DeviceInfo/PoolProvider/DeviceStore | S:快照只列 creds 与 payload_keys 键名不列值；Claim 必须叠加无损；DeviceStore 端口在契约层实现在 store
+source-meta.ts[CC9T]: F:SourceMeta 声明位 schema：字段逐字对齐 Go，值域校验进 zod | R:code:docs/方案/迁移-TS-2-base字段协议.md,code:packages/contract/src/plugin.ts | A:code 正则、五动作、required_params、fixed_base_url、search_tabs、media_type、settings、data_files；parseSourceMeta 注册期失败 | S:形状不变是前端不改前提；设置类型五档是行为声明；保留前缀下划线禁止源声明；非法即失败不许降级成 warn
+subject.ts[CO9T]: F:CallSubject 内容维度：newSubject/clipSubject/withholdContent，空串=没抽到 | R:code:packages/source-kit/src/observe.ts,code:packages/api/src/calls.ts | A:按 rune 截断四组字段；保留 in_band 三项表示请求成没成 | S:withholdContent 必须连 book_key 与 chapter_key 一起清，否则回填循环下一轮又把名字补回来；content_withheld=1 是用户关留存不是没抽到
+user.ts[CI6T]: F:用户名唯一口径：归一化去空白转小写，长度 1–16 按 Unicode 码点 | R:code:packages/api/src/routes-auth.ts,code:packages/store/src/users.ts | A:normalizeUsername/validUsername/USERNAME_MIN/MAX | S:后端与前端两处表单必须同步，emoji 与中文不能按 UTF-16 双计
+
+===/<repository>/packages/gate/===
+package.json[FV6T]: F:gate 包声明：依赖 contract/kernel/store，导出治理能力 | R:code:packages/gate/src/index.ts | A:access/billing/ratelimit 三组 | S:gate 不认识具体源与 HTTP
+
+===/<repository>/packages/gate/src/===
+access.ts[DI9T]: F:访问判定单一入口：源存在、启用、匿名、管理员、套餐、授权六档原因 | R:code:packages/api/src/dispatch.ts | A:sourceAccessVerdict/accessMessage/ACCESS_REASONS；中间件与聚合搜索扇出共用 | S:启用判定在管理员之前，管理员也不能用被禁用的源；两份判定会有安全偏差
+billing.ts[DB9T]: F:计费账本：预检、成功后扣减与同内容去重窗口，提供面板冷却读数 | R:code:packages/api/src/dispatch.ts,code:packages/api/src/admin/account.ts | A:Ledger.canCharge/charge/dedupeStats/reset 与 contentKeyOf | S:负一不限、cost 非正不扣；同内容同接口在窗口内只扣一次；content 键用 bookId 加 itemId，换章照扣
+index.ts[EG5T]: F:gate 包导出面：access/billing/ratelimit | R:code:packages/gate/package.json | A:export * 汇总 | S:新增治理模块必须在这里导出
+ratelimit.ts[KP8T]: F:双维限流：窗口计数与固定间隔两种 spec，IP 与用户都放行才放行 | R:code:packages/api/src/dispatch.ts | A:RateLimiter.allow/sweep/size；环形缓冲与间隔表按 key 存 | S:被拒请求不计数；上限变更重建缓冲让旧计数作废；count 或 interval 非正视为不限
+
+===/<repository>/packages/kernel/===
+package.json[FV6T]: F:kernel 包声明：只依赖 contract 与 undici，导出运行时原语 | R:code:packages/kernel/src/index.ts | A:cache/circuit/clock/config/logger/paging/shutdown/singleflight/upstream | S:kernel 不许出现 source、quota、route 字样
+
+===/<repository>/packages/kernel/src/===
+cache.ts[KP8T]: F:LRU 加 TTL 缓存原语：命中刷新位置，超上限淘汰最旧，sweep 清过期 | R:code:packages/kernel/src/upstream.ts | A:TtlCache.get/set/delete/clear/sweep/size | S:必须有上限；ttlMs 非正时 set 直接不写，别把缓存当永久存储
+circuit.ts[KR8T]: F:熔断：按 host 连续失败达阈值后冷却期快速失败，到点只放一个探测 | R:code:packages/kernel/src/upstream.ts | A:CircuitBreaker.acquire/success/failure/stateOf | S:探测期只放行一次，失败会重新打开；success 清状态；enabled=false 完全透明
+clock.ts[KG9T]: F:时区与日界单一事实源：startOfDay 与 msUntilNextDay 按 TZ_OFFSET_HOURS | R:code:packages/api/src/admin/shared.ts | A:createClock 返回 Clock，用本地位移算当日零点 UTC 毫秒 | S:业务里不许裸用 Date 的 UTC 方法算日界（tz-check 判据）
+config.ts[CC9S]: F:配置唯一出口：DEFAULTS 逐字对齐 Go conf.Load，loadConfig 与 parseDotEnv | R:code:apps/server/src/main.ts,code:.env.example | A:reader 的 str/int/float/bool/list 读键；非法值进 warnings 并按默认值处理；环境变量优先于 .env | S:默认值不许改、读键只此一处、源专属键不进这里；AUTH_ENABLED=true 且 JWT_SECRET 为默认值直接拒绝启动
+index.ts[EG5T]: F:kernel 包导出面：cache/circuit/clock/config/logger/paging/shutdown/singleflight/upstream | R:code:packages/kernel/package.json | A:export * 汇聚 | S:新增原语必须在这里导出
+logger.ts[RO8T]: F:日志：等级与统一脱敏，错误文案里的签名 URL 在出口被 scrubQuery | R:code:packages/contract/src/errors.ts | A:createLogger/silentLogger/child；debug 仅在 debug 级输出 | S:日志层是脱敏最后一道闸；测试或只出 JSON 场景用 silentLogger
+paging.ts[KG7T]: F:分页夹单一出口：页码非法回 1，页大小上限 100 并算 offset | R:code:packages/api/src/admin/account.ts | A:clampPage/clampPageSize/offsetOf/PAGE_MAX/PAGE_SIZE_MAX | S:越界页码不回 400（过去会算出负 offset）；别在端点里各抄一遍
+shutdown.ts[RW8T]: F:优雅停机注册表：清理函数统一登记，SIGTERM 与 SIGINT 并发执行并超时收口 | R:code:apps/server/src/main.ts | A:ShutdownRegistry.register/run/isStopping 与 installSignalHandlers | S:谁开定时器谁登记；清理失败出声但不阻塞停机；run 幂等重复调用直接返回
+singleflight.ts[KP8T]: F:并发合并：同键在飞时复用同一个 Promise，结束后移除 | R:code:packages/kernel/src/upstream.ts | A:SingleFlight.do/size | S:上游限流额度共享，热门 key 高并发必须合并成一次
+upstream.ts[IN9M]: F:取数栈：缓存、合并、熔断、代理、上游的唯一 HTTP 出口，含 fetchRaw/Text/Json | R:code:packages/kernel/src/config.ts,code:packages/contract/src/errors.ts | A:UA_ROTATE 十二条；ProxyFile 按 mtime 五秒热加载；proxyEnabledFor 按源与接口门控；headersKey 排序拼接；fetchRaw 只缓存 body | S:不许自建 fetch 绕开整条链；缓存命中 headers 为空，bootstrap 别给 cacheKey；代理选轮转而非随机的 Go；set-cookie 保留多值过 worker 桥；scope 由派发层传
+
+===/<repository>/packages/pool/===
+package.json[FV6T]: F:pool 包声明：只依赖 contract 与 kernel | R:code:packages/pool/src/index.ts | A:pool 与 registry 两个导出 | S:池运行时不认识 store，设备持久化走 DeviceStore 注入
+
+===/<repository>/packages/pool/src/===
+index.ts[EG5T]: F:pool 包导出面：Pool 与 createPoolRuntime | R:code:packages/pool/package.json | A:export * 汇总 | S:新增导出必须在这里登记
+pool.ts[DW9L]: F:通用号池状态机：hot/cold/spent/dead/cooldown，墙钟燃烧与用量摊薄两形态 | R:code:packages/contract/src/pool.ts,code:packages/pool/src/registry.ts | A:acquire/report/cooldown/reauthorize/maintain/topUp/status；三钩子带 HookTimeout 截止 | S:refresh 失败判死、耗尽判 spent、临期才 claim，claim 失败也判 spent（症状是 hot 永远 0）；spread 型不探活不领取只靠上报冷却；快照只列凭证键名；死号超上限物理删除
+registry.ts[AW7T]: F:池注册表：源加载时登记，装配层统一启停，重名直接报错 | R:code:packages/pool/src/pool.ts,code:apps/server/src/compose.ts | A:createPoolRuntime.register/get/all/unregister/startAll/stopAll/statusAll | S:POOL_ENABLED=false 时只登记不启动；两个池同名会让快照互相覆盖
+util.ts[CG4T]: F:池内时间戳原语 nowIso，刻意不依赖 store | R:- | A:nowIso | S:-
+
+===/<repository>/packages/source-host/===
+package.json[FV6T]: F:source-host 包声明：依赖 contract/kernel/source-kit/store | R:code:packages/source-host/src/index.ts | A:插件宿主扫描、换代、worker RPC | S:宿主认识 store 但不认识具体源包
+
+===/<repository>/packages/source-host/src/===
+bridge.ts[CN8T]: F:worker 线协议：主线程与 worker 只传 JSON，取数 RPC 回主线程执行 | R:code:packages/source-host/src/worker-host.ts | A:BridgeRequest/BridgeFromWorker/FetchOpts/BridgeError/serError | S:取数、缓存、熔断、代理池必须只有一份，worker 只跑解析签名解密；错误按 kind 还原类身份
+fingerprint.ts[KQ7T]: F:插件目录内容指纹：按路径与文件字节算 SHA-256，判断 reload 是否真换了代码 | R:code:packages/source-host/src/host.ts | A:pluginFingerprint 忽略点目录、软链与非普通文件 | S:touch 改 mtime 不算变化；暂存目录不算插件代码
+host.ts[AE9L]: F:插件宿主：扫描、manifest 与 SDK 校验、指纹、import 换代、声明落地、drain、安装与卸载 | R:code:packages/contract/src/plugin.ts,code:packages/source-host/src/fingerprint.ts,code:packages/api/src/routes-control.ts | A:scan/scanSync/reload/install/installPackage/enable/disable/unload/dispose/info 与 begin/end 在飞计数 | S:active 且指纹不变只重落声明不换代；failed 与 disabled 指纹相同也重试；写盘先 staging 再 rename 失败恢复老代；worker 换代先 drain 再 terminate；generation 是全局换代序号、loads 是该 code 成功次数
+index.ts[EG5T]: F:source-host 包导出面：host/manifest/zip | R:code:packages/source-host/package.json | A:export * 汇总 | S:新增能力必须在此导出
+manifest.ts[FC8T]: F:插件 manifest 校验：读取单版本目录的 manifest.json 并 zod 校验 | R:code:packages/contract/src/plugin.ts,code:packages/source-host/src/host.ts | A:sdkCompatible 只比主版本；readManifest/describePlugin 给出 code/version/dir/entry | S:服务只认 plugins 下当前这一份，多版本由外部维护；meta.code 必须与目录名一致
+worker-entry.ts[AE8S]: F:worker 侧运行时：插件在线程内执行，ctx.fetch/settings/pool 全部 RPC 回主线程 | R:code:packages/source-host/src/bridge.ts,code:packages/source-host/src/worker-host.ts | A:rpc/serError/revive；ctx 三入口 fetch、settings 快照、pool 四操作；boot 加载插件工厂 | S:worker 无本地可取消信号，取消由主线程决定；设置每次调用现读快照避免把同步接口逼成异步；错误按 kind 还原类身份
+worker-host.ts[AW9M]: F:主线程侧 worker 插件句柄：spawn、调用、桥接取数设置池、drain 与终止 | R:code:packages/source-host/src/bridge.ts,code:packages/kernel/src/upstream.ts | A:WorkerPluginHost.call/drain/terminate；settingsSnapshot 优先 rawValues；doFetch/doPool 回主线程执行 | S:worker 里没有 undici，取数回主线程保证代理池熔断缓存只有一份；单次调用超时即 terminate；ready 必须有失败出口否则调用方永远挂着；设置用含敏感键真值的快照
+zip.ts[CQ8T]: F:极简 ZIP 读取：只认 stored 与 deflate，读 EOCD 与中央目录解出名字和内容 | R:code:packages/source-host/src/host.ts | A:readZip 与 DEFAULT_ZIP_LIMITS：512 条目、8MB 单文件、32MB 总量 | S:不判路径合法性（只有 host 的 safeRelPath 一处判）；不做 ZIP64 与加密；__MACOSX 垃圾跳过但穿越路径不能静默丢弃
+
+===/<repository>/packages/source-kit/===
+package.json[FV6T]: F:source-kit 包声明：依赖 contract 与 kernel，peer kernel 供插件类型共享 | R:code:packages/source-kit/src/index.ts | A:SDK 与 manifest schema 的宿主侧包 | S:插件目录不携带本包，运行时由宿主注入 SDK
+
+===/<repository>/packages/source-kit/src/===
+fetch-facade.ts[IN8T]: F:把 Upstream 包成源可用的 json/text/raw 三入口，带 source 与 action scope | R:code:packages/kernel/src/upstream.ts,code:packages/source-kit/src/handler.ts | A:createFetchFacade 透传 headers/body/timeout/cacheKey/ttlMs 并附 scope | S:scope 必须带，代理门控按源与源斜杠接口两级判；源不许直接 import undici
+handler.ts[CE9S]: F:源作者 SDK 形状：HandlerContext、defineSource、PluginSdk 与宿主注入的工厂形态 | R:code:packages/contract/src/plugin.ts,code:packages/source-kit/src/registry.ts | A:SettingsReader/FetchFacade/HandlerContext/SourceDefinition/PluginFactory/createPluginSdk | S:元数据只在 manifest，defineSource 只接 handler 与钩子；插件源码只 import type；声明的动作必须有 handler
+index.ts[EG5T]: F:source-kit 包导出面：fetch-facade/handler/observe/present/registry | R:code:packages/source-kit/package.json | A:export * 汇总 | S:新增 SDK 能力必须在此导出
+observe.ts[CO9M]: F:观测抽取：四路响应抽内容维度并攒和回填标识到名称缓存 | R:code:packages/contract/src/subject.ts,code:packages/store/src/name-cache.ts | A:observeCall/ObserveDecl/NameCachePort；search/detail/chapter/content 四路抽取与媒介判定链 | S:章节键必须书标识加章标识复合；withheld 跳过缓存写口；媒介用源声明兜底且空串合法；标识多写法兼容，数字标识不能只认 string
+present.ts[CN8T]: F:出口打标：搜索结果每条写 source，kind 首项写源码 | R:code:packages/api/src/dispatch.ts | A:prependSourceToKind/stampSearchSource；保持字符串或数组原形状 | S:没有 bookList 就不打标，否则带内错误正文会被塞空列表；源填的 source 与 kind 会被覆盖
+registry.ts[AW9S]: F:源注册表：每次请求现取解析，换代原子替换并 bump generation | R:code:packages/source-host/src/host.ts,code:packages/api/src/dispatch.ts | A:SourceRegistry.swap/markFailed/setState/get/resolve/list/active/remove 与 generation | S:请求进门取一次条目持有到结束，换代只影响之后请求；失败不 bump generation；datasources 缓存键必须并进 generation
+
+===/<repository>/packages/store/===
+package.json[FV6T]: F:store 包声明：依赖 contract 与 kernel，唯一碰到持久化的层 | R:code:packages/store/src/index.ts | A:全部 Repo 与 Database 接口 | S:换 provider 时 Repo 不改；其他层只拿接口
+
+===/<repository>/packages/store/src/===
+blocked-ips.ts[PI7T]: F:IP 黑名单 Repo：登录、注册、数据面共用一个判定口 | R:code:packages/api/src/routes-auth.ts,code:packages/api/src/dispatch.ts | A:DbBlockedIPs.list/isBlocked/add/remove/removeByIP | S:三处各判一次就是三处漏法；add 用 ON CONFLICT 更新 reason
+call-logs.ts[DO8S]: F:调用明细内存实现：有界追加、分页、监控窗口、内容维度与覆盖率 | R:code:packages/contract/src/calls.ts | A:InMemoryCallLogs.append/page/windowStats/subjects/coverage；DIM 唯一映射表 | S:默认上限 5000 行防泄漏；book 与 chapter 只统计 content，书名维度按同源去重人数排；withheld 行不进覆盖率分母
+data-sources.ts[DC7T]: F:数据源行接口与内存实现：插件 upsert 与启用清单 | R:code:packages/source-kit/src/registry.ts | A:DataSourceStore.upsert/setStatus/get/listEnabled/listAll | S:upsert 不覆盖管理员改过的 status；listAll 含停用源供面板筛选
+db-repos.ts[PI9L]: F:SQLite 账号与凭证 Repo：用户角色套餐、会话、API Key 与口令哈希 | R:code:packages/store/src/sqlite.ts,code:packages/api/src/auth.ts | A:hashPassword/verifyPassword、DbUsers/DbRoles/DbPlans/DbSessions/DbApiKeys | S:新口令一律 scrypt；旧库 bcrypt 三前缀兼容校验，未知格式直接失败；jti 现行查库撤销即失效；1970 哨兵表示永不过期；软删用户保留历史行
+db-repos2.ts[PD9L]: F:SQLite 设置、数据源与调用明细 Repo：接口与内存版同名同义 | R:code:packages/store/src/sqlite.ts,code:packages/store/src/call-logs.ts | A:DbSettings/DbDataSources/DbCallLogs；append 同时更新 api_call_stats 聚合表；removeWithRefs 级联清平台地址不再碰已删的个人表 | S:removeWithRefs 级联清授权成本覆盖定时平台地址与名称缓存但保留历史日志流水；未注册设置键拒写；SQL 列名只取 DIM 白名单
+devices.ts[PO7S]: F:设备与密钥只读聚合：会话、API Key 与明细 IP 按用户汇总 | R:code:packages/api/src/admin/account.ts | A:DbDevices.page；排序键白名单、内存稳定排序与标红阈值 | S:排序值是聚合结果不能拼进 ORDER BY，只在本页排是假排序；标红只看 IP；last_login 为空恒排后
+index.ts[EG5T]: F:store 包导出面：全部 Repo、设置播种与两个 Database 实现 | R:code:packages/store/package.json | A:export * 汇总 | S:新增 Repo 必须在这里导出
+kv.ts[PI7T]: F:运行期标记 KV：记住管理员口令来源等状态 | R:code:apps/server/src/compose.ts | A:DbKv.get/set 写 kv_state | S:不进面板也不参与业务判定；没有来源标记就分不清 env、随机生成与面板改密
+mysql-bridge-worker.ts[IN8T]: F:MySQL worker：持 mysql2 池，经 SAB 与 Atomics 给主线程同步桥 | R:code:packages/store/src/mysql.ts | A:布局 done/len/err/ready；ready 用 Atomics.notify，查询写 JSON 结果后 notify done | S:主线程 wait 期间事件循环不转，靠 worker 不阻塞跑异步 mysql2；DECIMAL 与 BIGINT 纯整数串转 number 防前端拼成字符串
+mysql-dialect.ts[IN9M]: F:SQLite 到 MySQL SQL 翻译纯函数：引号、upsert、表列映射与日期格式 | R:code:packages/store/src/mysql.ts | A:translate/mapColumns/apiKeyRevokeToDelete/appUpsert/systemSettingsFix/dropColumns/overrideQueryFix/isoToMysql/mysqlToIso | S:保留字 limit 与 interface 用反引号；无唯一索引表用先查后写；api_keys 撤销翻成物理删除；不把 SQL 拼进错误文案
+mysql.ts[IN9S]: F:MySQL 后端：实现同步 Database 接口，让 Repo 零改动接线上库 | R:code:packages/store/src/mysql-dialect.ts,code:packages/store/src/sqlite.ts | A:MysqlDb.get/all/run/tx/migrate/close；kv_state 与 name_cache 走 SQLite 旁路 | S:mysql2 异步故用 worker 加 SAB 加 Atomics.wait 做同步桥；SAB 须大于单条结果 JSON；线上 schema 已存在故 migrate 为 no-op
+name-cache.ts[PD9S]: F:命名缓存：标识到书名章名的映射，供明细回填 | R:code:packages/source-kit/src/observe.ts | A:rememberBook/rememberChapter/lookupBook/lookupChapter/stats/recoverFromLogs/backfill | S:章节键必须书标识加章标识的复合键，两处拼法分家就永远回填不上；withheld 行跳过
+pool-devices.ts[PD8T]: F:号池设备持久化：实现 contract 的 DeviceStore，不 import pool 包 | R:code:packages/contract/src/pool.ts | A:DbPoolDevices.load/save/update/remove | S:端口声明在契约实现在 store；attrs 与 payload 用 JSON 序列化；热路径只更新状态与额度
+quota-extra.ts[DB9M]: F:额度延伸：套餐级限速、额度转移与卡密兑换 | R:code:packages/store/src/quota.ts,code:packages/api/src/admin/quota.ts | A:DbQuotaExtra.rateSpecFor/transferPlan/transfer/redeemCodes/createRedeemCodes/redeem | S:转移两端须启用源、目标已授权且都不能不限；覆盖写增量且 0 删行；审计行与两行覆盖同事务；本人清除是软删管理端仍可查
+quota.ts[DB9M]: F:额度域 Repo：限额即授权、用户覆盖增量、用量流水与接口成本 | R:code:packages/api/src/admin/quota.ts,code:packages/gate/src/billing.ts | A:DbQuota.grant/effectiveLimit/hasGrant/setOverride/startOfWindow/appendUsage/usagePage/ensureDefaultCosts | S:只有正文默认计 1 且免费动作也建行；覆盖写增量且 0 删行；生效取套餐加覆盖下限 0，套餐不限时覆盖不生效；limit 列名与别名必须加引号
+schedules.ts[PW7S]: F:数据源定时启停：daily 时段与 once 绝对窗口 | R:code:apps/server/src/main.ts | A:DbSchedules.inWindow/windowText/list/create/update/remove/evaluate | S:窗口内等于该源启用；窗口外不回滚管理员手改的 status；一次性结束才置 status=0
+seed.ts[FC9T]: F:内置设置与套餐默认额度播种：键名初值对齐 Go seed.go 并含评论服务四项 | R:code:packages/api/src/admin/settings.ts | A:BUILTIN_SETTINGS 三十三条、BUILTIN_PLAN_LIMIT_DEFAULTS、REMOVED_SETTINGS、seedBuiltinSettings | S:行不存在才建、已存在只对账 type，绝不覆盖管理员改过的值；评论鉴权开关默认 true，四个评论键都有读取方
+settings.ts[FC9S]: F:设置项 Store：声明登记、类型校验、敏感键只写不回显 | R:code:packages/contract/src/source-meta.ts | A:InMemorySettings.register/get/getBool/getInt/set/list/rawValues/sensitiveKeys | S:面板 list 抹空敏感键值，消费方 rawValues 保留真值；敏感键留空等于保持原值；未注册键拒写
+source-configs.ts[PD7T]: F:数据源平台地址存储：单表读写与空串删行，个人级地址已退役 | R:code:packages/api/src/admin/source.ts | A:DbSourceConfigs.platform/setPlatform；migrate 清老库的 user_source_configs | S:空串等于删行，回落到源内置；个人级端点与表已移除
+source-groups.ts[DC7T]: F:数据源分组：视图与批量授权单位，不参与任何键控 | R:code:packages/store/src/quota.ts | A:DbSourceGroups.list/create/update/remove/setMembers/applyLimits/sections/ungroupedCount | S:组停用不摘成员，成员按未分组渲染；分组不是准入开关；applyLimits 按源码批量授权
+sqlite.ts[PD9M]: F:SQLite 持久化：node:sqlite 内置、手写 DDL 与 Database 同步接口 | R:code:packages/store/src/db-repos.ts | A:SCHEMA 全部表与索引；migrate 给老库补列并 DROP 已退役的 user_source_configs；get/all/run/tx/migrate/close 与 bool helper | S:加表只在 SCHEMA 加 CREATE TABLE IF NOT EXISTS；migrate 还要给老库补列并清退役表；limit 是保留字列名要加引号；DB_PATH 相对 cwd
+users.ts[DI6T]: F:早期单管理员用户存储：env 账号换身份视图 | R:code:packages/api/src/auth.ts | A:EnvAdminUser.verify/byId 与 UserStore 接口 | S:角色对象用 r.code 供面板判定；口令比较用 timingSafeEqual
+verification.ts[DI8T]: F:验证码存储：与 Go verification_codes 逐列对齐，明文不入库 | R:code:packages/api/src/verify.ts | A:DbVerification.latest/countSince/insert/markAttempts/consume/deleteExpired | S:consume 用 consumed_at 为空条件保证并发同码仅一人成功；code_hash 是 sha256
+
+===/<repository>/tools/===
+analyze-mysql-traffic.mjs[XO7S]: F:只读分析 Go 备份库流量：判断是否需要 Redis | R:code:tools/write-parity.mjs | A:MYSQL_* 环境变量；api_call_stats 聚合口径；探测明细表、峰值、重复键与计费去重窗口 | S:只读 MySQL 不写表不连上游；明细被清时用 quota_usage_logs 看节奏；结论依据留给判断
+bump-plugin-version.mjs[XE7T]: F:插件版本 bump 工具：改 manifest.version 的 patch/minor/major | R:code:docs/方案/源插件编写范式.md | A:node tools/bump-plugin-version.mjs <code> [minor|major] | S:改插件代码必须同时 bump version；版本是开发者声明位外部多版本管理靠它
+check-layers.mjs[XQ9M]: F:分层门禁：依赖只许向下、插件自包含无软链、树里不许 Go 代码，含评论服务层登记 | R:code:docs/方案/迁移-TS-3-漏斗分层与包边界.md | A:LAYER/ALLOW 表、IMPORT_RE 扫描、findGo 与插件 SDK 2 规则 | S:新增包先在 LAYER/ALLOW 登记；comment 为 L3 且只依赖 contract/kernel/source-kit；插件 src 只能 import type；点 go 文件当场红
+check-web-contract.mjs[XQ8T]: F:面板与后端契约检查：前端每个 request 路径必须在后端路由表存在 | R:code:web/src/api/index.js | A:扫 web/src/api/index.js 与 packages/api/src 下所有 ts，段级通配匹配 | S:改名漏实现时构建与用例都不报，症状是点开页面弹 501；允许后端多路由
+comment-run.mjs[XE8T]: F:评论服务真网探针：用外部协议树签名逐条验证气泡计数、评论列表与二级回复 | R:code:packages/comment/src/index.ts,code:apps/server/src/comment-adapter.ts | A:node tools/comment-run.mjs <itemId> [bookId] [commentId]；打印原始响应与归一化前三条 | S:不进 pnpm test；不输出签名头与 Cookie；真网事实已回写评论服务方案页
+gen-static-dicts.mjs[XE8T]: F:静态字典生成：从 tools/data/static 正本生成插件内 TS 只读表 | R:code:docs/静态数据清单.md | A:--check 只比对不写；七猫 ranks/tags/categories 与番茄五形态 categories | S:新 clone 缺生成物按正本补生成；生成物与正本不一致 check 红；生成物勿手改
+mysql-to-sqlite.mjs[XE7S]: F:一次性迁移：Go MySQL 备份到 TS SQLite 库 | R:code:packages/store/src/sqlite.ts | A:--db/--out/--dry-run；表列映射、跳过归档表、分批导入、重建 name_cache | S:只读 MySQL 只写目标 SQLite；limit 列名要加引号；datetime 转 ISO；导入后从明细恢复 name_cache
+plugin-run.mjs[XE8T]: F:单插件直跑：不起 host 与 DB，注入 SDK 与取数门面后调用一个动作 | R:code:packages/source-kit/src/index.ts | A:node tools/plugin-run.mjs <code> <action> [key=value] | S:会真连上游只作探针不进 test；长正文只显示前二百字
+write-parity.mjs[XQ8S]: F:写对拍：同一组写操作在 SQLite 与 MySQL 后端执行后逐 Repo 读回对比 | R:code:packages/store/src/mysql-dialect.ts | A:scratch 库用 Go schema 导入；覆盖用户会话密钥设置源明细额度转移分组号池与平台地址，个人地址写/读已从对拍移除 | S:需空 scratch 库与外部 schema-only.sql；时间列与自增 ID 归一后再比；差异非零退出
+
+===/<repository>/tools/data/static/deqi_novel/===
+deqi_cats.json[CD5T]: F:得奇小说分类静态字典正本：十九项 name/path/suffix | R:code:docs/静态数据清单.md | A:每项含栏目名、列表路径与分页后缀 | S:正本在 tools/data/static，线上是副本；不要从管理页反改正本
+
+===/<repository>/tools/data/static/fq_audio/===
+categories.json[CD6L]: F:番茄听书分类快照：二百二十二项 tag/parent/id/name 分类树 | R:code:tools/gen-static-dicts.mjs,code:docs/静态数据清单.md | A:由 fq-hg-mini 的 TTS_CATEGORIES 派生，生成插件内 categories.generated.ts | S:按 parent 分组；改数据必须 bump 插件版本并跑 gen:dicts
+
+===/<repository>/tools/data/static/fq_comic/===
+categories.json[CD6L]: F:番茄漫剧发现分类快照：tab 配置加一百九十四项分类 id/name | R:code:tools/gen-static-dicts.mjs,code:docs/静态数据清单.md | A:new_category/front/v 动态接口快照，生成插件内 categories.generated.ts | S:短剧与漫剧无独立发现树时由热词搜索兜底；改数据必须 bump 版本
+
+===/<repository>/tools/data/static/fq_drama/===
+categories.json[CD6L]: F:番茄短剧发现分类快照：tab 配置加一百九十四项分类 id/name | R:code:tools/gen-static-dicts.mjs,code:docs/静态数据清单.md | A:new_category/front/v 动态接口快照，生成插件内 categories.generated.ts | S:短剧正文走 player/v1 番茄画像；改数据必须 bump 版本
+
+===/<repository>/tools/data/static/fq_manju/===
+categories.json[CD6L]: F:番茄漫剧形态发现分类快照：tab 配置加一百九十四项分类 id/name | R:code:tools/gen-static-dicts.mjs,code:docs/静态数据清单.md | A:new_category/front/v 动态接口快照，生成插件内 categories.generated.ts | S:与 fq_comic 同源但独立插件，改数据必须 bump 版本
+
+===/<repository>/tools/data/static/fq_novel/===
+categories.json[CD6L]: F:番茄小说发现分类快照：tab 配置加一百九十四项分类 id/name | R:code:tools/gen-static-dicts.mjs,code:docs/静态数据清单.md | A:new_category/front/v 动态接口快照，生成插件内 categories.generated.ts | S:tab 分男生女生有声书出版；改数据必须 bump 版本
+
+===/<repository>/tools/data/static/huaben_novel/===
+huaben_cats.json[CD5T]: F:花班小说分类静态字典正本：男生十四、女生六、同人五 | R:code:docs/静态数据清单.md | A:按性别分组的分类名数组 | S:正本在 tools/data/static，线上是副本；不要从管理页反改正本
+
+===/<repository>/tools/data/static/qm_novel/===
+qm_ranks.json[CD6S]: F:七猫发现页字典正本：十八个榜单 rank_type 与 tab、八个分类 id | R:code:tools/gen-static-dicts.mjs | A:ranks 与 categories 两组条目，合并 tags 生成栏目表 | S:出版频道未核实不收录；改数据必须跑 gen:dicts
+qm_tags.json[CD5T]: F:七猫标签页字典正本：四个标签与 id | R:code:tools/gen-static-dicts.mjs | A:tags 数组与 ranks/categories 合并生成 columns.generated.ts | S:标签 id 来自书源口径，改数据必须跑 gen:dicts
+
+===/<repository>/tools/data/static/sq_novel/===
+sq_ranks.json[CD5T]: F:书旗发现页字典正本：十一个榜单 ruleId | R:code:docs/静态数据清单.md | A:男女频共用一张 ruleId 表 | S:分类不内嵌，运行时从栏目表拉取；category 与 rank 形状由网关拼
+
+===/<repository>/web/===
+index.html[FV6T]: F:面板 HTML 入口：字体、图标、主题防闪烁脚本与挂载点 | R:code:web/src/main.js | A:#app 挂载、#toast 容器、data-theme 首屏设置 | S:主题必须在样式加载前设好，否则白屏闪一下
+package.json[FV6T]: F:web 包声明：Vue3/Vue Router/Lucide 与 Vite/Tailwind 构建依赖 | R:code:web/vite.config.js | A:dev/build/preview 三个脚本 | S:产物 web/dist 由 server 托管；面板走根路径
+postcss.config.cjs[FV5T]: F:PostCSS 配置：tailwindcss 与 autoprefixer | R:code:web/package.json | A:两个插件 | S:-
+tailwind.config.cjs[FC7T]: F:Tailwind 配置：内容扫描、CSS 变量色板、字体族与字距 | R:code:web/src/styles.css | A:content 指向 index.html 与 src；colors 全部 rgb(var(--c-*) / alpha) | S:新增颜色加到 styles.css 同一处，不要在组件写死 hex，否则暗色会漏洞
+vite.config.js[FV7T]: F:Vite 配置：base 根路径、Vue 插件、开发代理与构建产物目录 | R:code:web/package.json,code:packages/api/src/web.ts | A:代理 auth、admin、quota、rank、datasources、data、verify、user 等前缀到 8081；outDir dist | S:面板挂根路径不是 /panel；产物由 server 托管；改路径要与服务端 PANEL_PATHS 同批
+
+===/<repository>/web/src/===
+App.vue[AU9M]: F:面板根组件：顶栏、公告与维护横幅、移动抽屉、管理侧栏与路由视图 | R:code:web/src/main.js,code:web/src/api/index.js | A:会话就绪门、账户菜单、主题切换、公告按内容记忆、维护模式只读信号与管理员停止入口；评论治理入口挂在数据组 | S:公告为空时也要先读维护信号；移动抽屉必须内滚否则小屏进不去尾部管理页；新增管理页要同批登记 adminNavGroups 与图标
+main.js[EU9T]: F:面板入口：createWebHistory 根路径路由表、会话守卫与管理员 gate | R:code:web/src/App.vue,code:web/src/store.js | A:公开页、用户页与 admin 页路由；新增 /admin/comments 管理员页；beforeEach 初始化会话并检查 meta.admin | S:面板挂根路径，路径冲突靠是不是已登记源加 Accept 区分；刷新深层链接由服务端 SPA 回退
+store.js[AU8T]: F:面板会话状态：reactive session 与 isAdmin/initSession/refreshMe/logout | R:code:web/src/api/index.js,code:web/src/main.js | A:首次会话恢复、强制刷新、清票登出 | S:me 请求失败要清 token 而不是留着坏票；isAdmin 读 roles 里的 admin code
+styles.css[FU8S]: F:面板主题变量与组件基样式：明暗双主题、按钮表单卡片表格与 reveal 动画 | R:code:web/tailwind.config.cjs | A:CSS 变量 RGB 三元组、@layer components、表头吸顶与窄屏横滚 | S:表头 sticky 要相对 table-wrap 滚动口且该口可纵滚，背景设在 th 上；类名写错 Tailwind 静默跳过所以有检查
+utils.js[CG8T]: F:面板通用工具：HTML 转义、平台时区日期、角色状态色调、toast 与滚动渐入 | R:code:web/src/api/client.js | A:fmtDate/roleTone/statusTone/toast/revealObserve/quotaBand/remainingPct/quotaLitCount | S:时间按 x-tz-offset 不用浏览器时区；额度三档判据只留一处；remainingPct 从 remaining 除以 effective_total 算，不限额返回空
+
+===/<repository>/web/src/api/===
+client.js[EN9T]: F:面板 HTTP 客户端：token 注入、错误规范化、401 清票与平台时区同步 | R:code:web/src/api/index.js,code:packages/api/src/web.ts | A:request 成功取 payload.data；code 非 0 抛 ApiError；读 x-tz-offset 覆盖本地时区 | S:401 必须清 token 跳登录；payload.data 这层不能摊平；query 空值不发
+index.js[EN9M]: F:按域组织的 API 端点方法：auth/apikey/admin/misc/user/quota 与评论治理 | R:code:packages/api/src/routes.ts,code:web/src/api/client.js | A:所有 request 路径集中在此；插件管理、静态文件、榜单、监控筛选与评论端点均登记；userConfigApi 只剩兑换与导入状态 | S:前端不直接拼路径；新增端点要让契约检查扫得到；不用的 wrapper 不留；已移除的个人地址方法不要恢复
+
+===/<repository>/web/src/components/===
+PageHeader.vue[AU6T]: F:页面页头：标题、副标题与 actions 插槽 | R:code:web/src/styles.css | A:title/subtitle props 与 actions slot | S:actions 容器 min-w-0 max-w-full，否则窄屏把整页顶出视口
+SidebarIcon.vue[AU6T]: F:侧栏 SVG 图标：iconMap 按名字渲染 lucide 风格路径 | R:code:web/src/App.vue | A:name/size/strokeWidth；users 双人图形、plug 插头与 message 评论气泡图形 | S:新页面入口与 adminNavGroups 要同批登记，否则页面在但图标空
+UiCollapse.vue[AU7T]: F:折叠块：收起态显示一行摘要并记忆展开状态 | R:code:web/src/utils.js | A:title/summary/storageKey/defaultOpen；展开后 nextTick(revealObserve) | S:摘要不能写形容词；reveal 只观察可见元素，展开后不重跑会停在透明
+UiEmpty.vue[AU5T]: F:空态占位：标题加说明与默认插槽 | R:- | A:title/text props | S:-
+UiField.vue[AU5T]: F:表单字段外壳：标签、提示与控件插槽 | R:- | A:label/labelHint/hint props | S:-
+UiModal.vue[AU7T]: F:模态框：teleport 到 body，含标题内容页脚与确认加载态 | R:code:web/src/components/UiSpinner.vue | A:open/title/wide/confirmLoading/confirmText；确认先尝试提交内部 form | S:动态插入的 modal 不能带 reveal，否则观察不到会一直透明
+UiPagination.vue[AU7T]: F:分页控件：页码窗口、上一页下一页与不可用第三态 | R:code:web/src/utils.js | A:page/total/pageSize 与 change 事件 | S:total 为负是本次读取失败不是没有行，必须与空列表分开
+UiSortHead.vue[AU6T]: F:表头排序按钮：同列切方向、换列换排序键 | R:code:web/src/pages/admin/Devices.vue | A:label/active/dir 与 pick 事件 | S:排序在服务端做，浏览器只排当前二十行会排出假表
+UiSpinner.vue[AU5T]: F:加载中占位与旋转指示 | R:- | A:text prop，默认加载中 | S:-
+UiSwitch.vue[AU5T]: F:开关控件：role=switch、受控 modelValue 与禁用态 | R:- | A:modelValue/label/disabled 与 update:modelValue | S:-
+UiTag.vue[AU5T]: F:彩色标签：tone 到样式类映射 | R:- | A:tone/label 与默认插槽 | S:-
+VerifyCodeField.vue[AU8T]: F:验证码输入组件：按场景配置显隐、发送冷却与数字输入 | R:code:web/src/api/index.js,code:packages/api/src/verify.ts | A:scene/target/modelValue；模块级缓存共享 verify/config；发送后按 send_interval 倒计时 | S:场景未启用时不渲染；target 必须是邮箱格式才允许发送；配置缓存注册与找回共享一次请求
+
+===/<repository>/web/src/pages/===
+Admin.vue[AU6T]: F:管理首页：按域分组的管理入口卡片 | R:code:web/src/App.vue | A:用户、额度、数据源、监控、插件等入口 | S:-
+Dashboard.vue[AU8L]: F:额度看板：我的或全站每日源额度、汇总卡与源级用量进度 | R:code:packages/api/src/admin/quota.ts | A:摘要卡、源卡、额度转移与刷新起算点入口 | S:转移只重排日限额增量且不限额源不参与；可选列表用 effective_total 判据，与网关拒不限额端同判据
+Datasources.vue[AU7S]: F:接入指南页：鉴权形态说明、curl 示例与按套餐裁剪的端点清单 | R:code:packages/api/src/routes-control.ts | A:并列 endpoints 与 datasources；token 掩码与复制 | S:端点参数里的 base_url 被过滤；示例从真实 search 端点拼出
+ForgotPassword.vue[AU8S]: F:找回密码页：用户名加邮箱加验证码重置并自动登录 | R:code:web/src/components/VerifyCodeField.vue,code:packages/api/src/routes-auth.ts | A:密码强度条、确认密码校验、重置后 setToken 与 initSession | S:账号不匹配与验证码错误统一回同一句；重置后吊销全部旧会话
+Login.vue[AU7T]: F:登录页：用户名或邮箱加密码，登录后按角色跳首页 | R:code:packages/api/src/auth.ts | A:setToken/initSession/isAdmin；登录提示 notice 展示十秒 | S:安全提示不能丢，它是如非本人操作到达用户的唯一路径
+NotFound.vue[AU4T]: F:404 页：路径不存在提示与返回概览 | R:- | A:router-link 到 /dashboard | S:-
+Profile.vue[AU8L]: F:个人中心：资料、密码、令牌有效期、API 密钥、会话与隐私同意 | R:code:web/src/api/index.js | A:身份概览卡、资料表单、改密、密钥与会话管理、书源导入状态；个人级数据源地址入口已移除 | S:改密标记 panel 并踢其它会话；留存同意位唯一写入口；用户名改后有冷却；地址只在管理员数据源页维护
+Ranking.vue[AU7S]: F:公开排行榜页：按天数、源、媒介查看热词与阅读榜 | R:code:packages/api/src/admin/monitor.ts | A:403 显示未开放；400 时清筛选重拉；切回标签页主动刷新 | S:阅读榜只统计 content，书籍维度按同源自内人数去重；名称反查依赖进程内缓存重启即空
+Register.vue[AU8S]: F:注册页：用户名邮箱昵称密码与场景验证码 | R:code:web/src/components/VerifyCodeField.vue | A:前端校验 1-16 字符与密码规则，成功后 setToken 与按角色跳转 | S:注册入口不允许自封管理员；邮箱白名单优先；验证码在邮箱域名闸之后校验
+
+===/<repository>/web/src/pages/admin/===
+BlockedIPs.vue[AI8M]: F:IP 拉黑管理：库表黑名单与进程内登录限频锁定分两段展示 | R:code:packages/api/src/admin/account.ts | A:黑名单增删改；限频快照刷新与定向解锁 | S:解锁只解内存限频不解黑名单；限频重启清零，不代表最近无人尝试
+Comments.vue[AU8S]: F:评论治理面板：服务状态、四个运行参数设置与三条真网探针 | R:code:web/src/api/index.js,code:packages/api/src/routes-comments.ts,code:web/src/utils.js | A:admin/comment/status 读数、启用与鉴权及段号偏移及限频保存、bubbles/comments/replies 探针；异步渲染后重跑 revealObserve | S:协议树缺失时明示端点回 501；关鉴权只影响三条评论端点不影响治理读数；真网探针只展示不入库；参数保存只提交四个键
+Datasources.vue[AC9L]: F:数据源管理页：启停、分组、排序、榜单可见、地址栏、定时与配置位新增 | R:code:packages/api/src/admin/source.ts | A:移动卡片与桌面表格同列编辑地址，按 source_name 与平台配置 join；保存按钮在列表标题；套餐授权数只读；新增源只建配置位并提示没插件会 404 | S:榜单可见唯一编辑口在逐源开关，设置页只读摘要；分组只是视图不是准入；个人中心不再有第二个地址入口
+Devices.vue[AI7S]: F:设备与密钥只读页：按用户列活跃会话、设备、IP、密钥与标红 | R:code:packages/store/src/devices.ts | A:排序键白名单、窄屏下拉排序、配置口径随读数下发 | S:关闭自动处置时只标红不踢人；开启前看几天读数避免误伤 NAT 多真人
+Interfaces.vue[AC8L]: F:接口管理页：全局与按套餐两视图配置接口消耗与限流 | R:code:packages/api/src/admin/quota.ts | A:默认与按套餐切换、批量设置消耗、批量启停与重置 | S:限流是窗口计数零为不限；旧固定间隔档隐藏但仍生效；成本行必须有 id 才可编辑
+Monitor.vue[AO9L]: F:接口监控页：启动以来窗口读数、历史明细、内容维度、趋势与报表入口 | R:code:packages/api/src/admin/monitor.ts | A:概览四卡、刷新与清零、表增长只读折叠、报表 HTML 与插件版本筛选 | S:total 启动以来重启清零、lifetime 是历史累计不能混用；清零只删明细不删聚合表
+Plugins.vue[AE9M]: F:源插件管理页：zip 安装、reload、enable/disable、unload/register 与全部 reload | R:code:packages/api/src/routes-control.ts | A:插件表展示 code/version/state/isolation/generation/inflight/last_error；每五秒可选自动刷新 | S:添加插件只收 zip 且只有管理员；安装等于执行任意代码；动态插入节点不能带 reveal
+Pools.vue[AO7S]: F:号池状态页：按池展示冷热死冷却计数与设备凭证字段 | R:code:packages/pool/src/pool.ts | A:墙钟型与摊薄型摘要、状态标签、窄屏四格回退 | S:凭证只列键名不列值；未接入数据源时为空
+Quotas.vue[AC9L]: F:额度套餐页：套餐增删改、限额清单、批量授权与从别的套餐复制 | R:code:packages/api/src/admin/quota.ts | A:套餐卡按 scope/target 列限制；新建套餐 code 创建后不可改 | S:限额即授权：加一行授权删一行回收；限制清单封顶防长页，汇总数仍保留
+RedeemCodes.vue[AB8M]: F:卡密管理页：批量生成套餐兑换码、筛选、批量与整批作废 | R:code:packages/store/src/quota-extra.ts | A:生成结果明文仅一次展示并可复制或导出 TXT；按批次与状态筛选 | S:完整明文只展示这一次；作废是软状态，审计保留
+Roles.vue[AI7S]: F:角色管理页：角色列表与增删改，内置角色不可删 | R:code:packages/api/src/admin/account.ts | A:移动卡片与桌面表格；code/name/description/status | S:内置角色 admin/vip/user 不可删除；角色按 code 判定
+Settings.vue[AC9L]: F:系统设置页：按功能卡片聚合内置键与源声明设置，卡内只提交改动项 | R:code:packages/store/src/seed.ts | A:瀑布流卡片、开关下拉文本 JSON 密钥控件、新增配置入口 | S:榜单可见只读摘要跳转到数据源页，避免两份编辑口互相覆盖；敏感键留空保持原值；受管 key 未入库要提示恢复
+StaticFiles.vue[AC8M]: F:静态文件管理页：DATA_DIR 下字典与书源的树、文本编辑、上传、改名与目录改名 | R:code:packages/api/src/admin/static-files.ts | A:左侧源文件树、右侧新增上传与编辑器、源目录改名、移动与删除 | S:管理页改的是线上副本不是仓库正本；退役源与备份按文件名标签展示；非 json 文件不对外提供
+UsageLogs.vue[AD7T]: F:用量流水页：按用户与数据源筛选额度消耗明细 | R:code:packages/api/src/admin/quota.ts | A:分页、source_codes 下拉与显示名映射；读失败写 total 为负的不可用第三态 | S:读数不可用与没有记录必须分开；用户名从 users 反查不是流水冗余列
+Users.vue[AI9L]: F:用户管理页：用户列表、多维筛选、新建编辑、角色套餐额度与软删恢复 | R:code:packages/api/src/admin/account.ts | A:筛选 chips、九个条件折叠块、移动卡片与桌面表格、重置密码与额度覆盖 | S:筛选条件即时生效；软删用户保留历史；条数为负表示本次读取失败
+
+===/<repository>/packages/comment/===
+package.json[FV6T]: F:comment 包声明：依赖 contract/kernel/source-kit，签名与会话不进包 | R:code:packages/comment/src/index.ts | A:评论域 L3 包入口 | S:新增依赖先在 check-layers 登记
+
+===/<repository>/packages/comment/src/===
+client.ts[IN9T]: F:评论上游客户端：唯一出口 ctx.fetch，信封校验、错误脱敏与风控换号 | R:code:packages/comment/src/protocol.ts,code:packages/comment/src/normalize.ts | A:CommentClient.bubbles/comments/replies；POST JSON 与签名头由协议装配 | S:上游 code 非 0 或空响应换号；错误经 scrubQuery，签名 URL 不外泄；超时映射 504 其余 502
+index.ts[EG5T]: F:comment 包导出面：ports/protocol/normalize/client/service | R:code:packages/comment/package.json | A:export * 汇总 | S:新增模块必须在这里导出
+normalize.ts[CN9S]: F:评论响应纯映射：气泡计数、评论页、二级回复页，形状对齐 comment-viewer | R:code:docs/方案/评论服务.md | A:toBubbles/toCommentPage/toReplyPage 与 user、tags、images 归一；回带 item_version 并兼容两种回复分页键 | S:只留 count 正数并按段号升序；段落原文取首条 expand；sub_reply 只在顶层展开；本文件不连网
+ports.ts[CC8T]: F:评论服务注入端口：CommentSigner、SessionProvider 与 SettingsReader | R:code:apps/server/src/comment-adapter.ts | A:签名只返回请求头；会话 acquire/report；fetch 按 action 带 scope | S:算法与密钥留在外部协议树；本包不 import 具体源包
+protocol.ts[CN8S]: F:评论请求装配：公共设备 query、三类 body、普通头，顺序照 jslib | R:code:packages/comment/src/ports.ts | A:commentQuery/commentUrl/ideaBody/commentBody/replyBody/commentHeaders/clampCount | S:签名由注入 signer 覆盖；resolution 的星号换 x；count 夹到 1 至 20；cursor 仅非首页携带
+service.ts[AW8T]: F:评论服务编排：item_version 缓存、段号偏移与 client 调用 | R:code:packages/comment/src/client.ts,code:packages/store/src/seed.ts | A:bubbles/comments/replies；版本 TTL 十分钟，偏移读 fq_comment_para_offset；comment/list 的 item_version 也回写缓存 | S:默认版本为 0，不为段评拉整章正文；三个设置键必须有人读，别做装饰位

@@ -1,4 +1,4 @@
-// 管理面 · 设置域：平台设置、个人数据源地址、导入配置。
+// 管理面 · 设置域：平台设置与书源导入状态。个人级数据源地址已随待办收口。
 
 import type { FastifyInstance } from 'fastify'
 import { fail, ok } from '@loomproxy/contract'
@@ -61,39 +61,6 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: AdminContext)
     const { key } = req.params as { key: string }
     const settings = stores.settings as unknown as { remove?: (k: string) => boolean }
     settings?.remove?.(key)
-    return ok({})
-  })
-
-  // ---- 个人数据源地址 ----
-  app.get('/user/source-configs', async (req, reply) => {
-    const id = await resolveIdentity(req, config, deps.stores ?? {})
-    if (id.userId === undefined) {
-      reply.code(401).send(fail(401, '请先登录'))
-      return
-    }
-    const cfg = stores.sourceConfigs
-    if (!cfg) return unavailable(reply, '数据源默认地址存储未接')
-    const user = stores.users?.byId(id.userId)
-    const isAdmin = id.roles.includes('admin')
-    const mine = cfg.user(id.userId)
-    const items = (deps.dataSources?.listEnabled() ?? [])
-      .filter((ds) => isAdmin || (stores.quota ? stores.quota.hasGrant(user?.plan_id ?? null, ds.name) : false))
-      .map((ds) => ({ source_name: ds.name, source_display: ds.display_name, base_url: mine[ds.name] ?? '' }))
-    return ok(items)
-  })
-  app.put('/user/source-configs', async (req, reply) => {
-    const id = await resolveIdentity(req, config, deps.stores ?? {})
-    if (id.userId === undefined) {
-      reply.code(401).send(fail(401, '请先登录'))
-      return
-    }
-    const cfg = stores.sourceConfigs
-    if (!cfg) return unavailable(reply, '数据源默认地址存储未接')
-    const b = (req.body ?? {}) as { configs?: Array<{ source_name?: string; base_url?: string }> }
-    for (const c of b.configs ?? []) {
-      if (!c.source_name) continue
-      cfg.setUser(id.userId, c.source_name, (c.base_url ?? '').trim())
-    }
     return ok({})
   })
 

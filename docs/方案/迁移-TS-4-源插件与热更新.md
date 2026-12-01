@@ -152,8 +152,9 @@ reload(code, force?):
 ## 6. 运行期声明落地（对应 Go 的 `db.Init` + `RunSourceBoots`）
 
 > **两张表不是冗余**：`data_sources` 是**配置/授权主体**（id 稳定，被 `quota_limits.target`、
-> `source_groups`、`rank_public_sources`、`source_schedules`、`platform_source_configs`、
-> `user_source_configs` 引用），插件注册表是**实现**（code/version/actions/isolation/generation）。
+> `source_groups`、`rank_public_sources`、`source_schedules`、`platform_source_configs` 引用；
+> 个人级 `user_source_configs` 已按待办移除，老库在 migrate 时清），插件注册表是**实现**
+> （code/version/actions/isolation/generation）。
 > 合并成一张表的代价：卸载插件就得删行 → 连带删授权/分组/额度历史，且没法"先配置、后装实现"。
 > 所以关系是单向投影：**插件是事实来源，`data_sources` 是它的投影 + 运营属性**；
 > 插件扫描 `upsert` 时**不覆盖**管理员改过的 `status`/`display`/`sort`。
