@@ -14,7 +14,7 @@
           <UiTag :tone="status.auth_required ? 'green' : 'gray'" :label="status.auth_required ? '需登录' : '匿名可访问'" />
         </div>
         <p v-if="!status.assembled" class="text-sm text-pale-red-fg mb-4">
-          番茄协议树不在位，三条评论端点当前回 501（不是空数据）。请确认 plugins/fq_novel/protocol 随部署提供。
+          番茄协议树不在位，七条评论端点当前回 501（不是空数据）。请确认 plugins/fq_novel/protocol 随部署提供。
         </p>
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm">
           <div><span class="text-text-muted">评论鉴权：</span><span class="font-mono">{{ status.auth_required ? '登录会话' : '关闭（仍限频）' }}</span></div>
@@ -51,18 +51,24 @@
       <!-- 真网探针：管理员主动触发，走网关签名通道，不进测试 -->
       <section class="card reveal">
         <h2 class="font-serif text-lg md:text-xl font-medium tracking-tight mb-2">真网探针</h2>
-        <p class="text-xs text-text-muted mb-5">验证三条上游接口是否仍可用；会真实请求番茄，不写入数据库。</p>
+        <p class="text-xs text-text-muted mb-5">验证七条上游接口是否仍可用；会真实请求番茄，不写入数据库。单条失败不影响其它探针。</p>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
           <UiField label="itemId（章 ID）"><input v-model="probe.itemId" class="input font-mono" placeholder="7664938928574579225" /></UiField>
           <UiField label="bookId（书 ID）"><input v-model="probe.bookId" class="input font-mono" placeholder="7664938876271610905" /></UiField>
           <UiField label="commentId（可选）"><input v-model="probe.commentId" class="input font-mono" placeholder="留空取评论列表首条" /></UiField>
+          <UiField label="分页 offset"><input v-model.number="probe.offset" type="number" min="0" class="input font-mono" /></UiField>
+          <UiField label="条数 count"><input v-model.number="probe.count" type="number" min="1" max="50" class="input font-mono" /></UiField>
         </div>
         <div class="flex flex-wrap gap-3 mb-4">
           <button class="btn-ghost btn-sm" :disabled="probing" @click="probeAction('bubbles')">查气泡计数</button>
-          <button class="btn-ghost btn-sm" :disabled="probing" @click="probeAction('comments')">查评论列表</button>
+          <button class="btn-ghost btn-sm" :disabled="probing" @click="probeAction('hot')">查热门段评</button>
+          <button class="btn-ghost btn-sm" :disabled="probing" @click="probeAction('author')">查作者有话说</button>
+          <button class="btn-ghost btn-sm" :disabled="probing" @click="probeAction('comments')">查段评列表</button>
+          <button class="btn-ghost btn-sm" :disabled="probing" @click="probeAction('book')">查整本书书评</button>
+          <button class="btn-ghost btn-sm" :disabled="probing" @click="probeAction('chapter')">查章末章评</button>
           <button class="btn-ghost btn-sm" :disabled="probing" @click="probeAction('replies')">查二级回复</button>
         </div>
-        <UiEmpty v-if="!probeResult" title="尚无探针结果" text="填入 itemId 后点一个按钮；bookId 可从评论列表响应的 item_info 获取，留空则暂用 itemId。" />
+        <UiEmpty v-if="!probeResult" title="尚无探针结果" text="填入 itemId 后点一个按钮；bookId 留空则用 itemId，commentId 留空则从段评列表取首条。" />
         <pre v-else class="p-4 bg-surface-alt border border-border rounded-lg font-mono text-xs overflow-x-auto">{{ probeResult }}</pre>
       </section>
     </template>
@@ -86,7 +92,7 @@ const status = ref({ assembled: false, enabled: false, auth_required: true, para
 const form = ref({ enabled: true, auth_required: true, para_offset: 0, rate_per_min: 30 })
 const saving = ref(false)
 const probing = ref(false)
-const probe = ref({ itemId: '', bookId: '', commentId: '' })
+const probe = ref({ itemId: '', bookId: '', commentId: '', offset: 0, count: 20 })
 const probeResult = ref('')
 
 async function load() {
@@ -136,19 +142,32 @@ async function probeAction(action) {
   }
   probing.value = true
   try {
+    const offset = Math.max(0, Math.trunc(Number(probe.value.offset)) || 0)
+    const count = Math.max(1, Math.min(50, Math.trunc(Number(probe.value.count)) || 20))
     let data
     if (action === 'bubbles') {
       data = await adminApi.commentBubbles({ book_id: bookId, item_id: itemId })
+    } else if (action === 'hot') {
+      data = await adminApi.commentHotParagraphs({ item_id: itemId, count })
+    } else if (action === 'author') {
+      data = await adminApi.commentAuthorSay({ book_id: bookId, item_id: itemId })
     } else if (action === 'comments') {
-      data = await adminApi.commentList({ book_id: bookId, item_id: itemId })
+      data = await adminApi.commentList({ book_id: bookId, item_id: itemId, para_index: offset, cursor: String(offset), count })
+    } else if (action === 'book') {
+      data = await adminApi.commentBookList({ book_id: bookId, offset, count, sort: 1 })
+    } else if (action === 'chapter') {
+      data = await adminApi.commentChapterList({ book_id: bookId, item_id: itemId, offset, count })
     } else {
-      const commentId = probe.value.commentId.trim()
+      let commentId = probe.value.commentId.trim()
       if (!commentId) {
-        toast('查二级回复需要 commentId', 'error')
-        probing.value = false
-        return
+        const list = await adminApi.commentList({ book_id: bookId, item_id: itemId, count })
+        commentId = String(list?.data?.data_list?.[0]?.comment?.id || '')
+        if (!commentId) {
+          toast('段评列表为空，请手动填 commentId', 'error')
+          return
+        }
       }
-      data = await adminApi.commentReplies({ comment_id: commentId, book_id: bookId, item_id: itemId })
+      data = await adminApi.commentReplies({ comment_id: commentId, book_id: bookId, item_id: itemId, count })
     }
     probeResult.value = JSON.stringify(data, null, 2).slice(0, 8000)
   } catch (e) {
