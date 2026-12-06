@@ -1,7 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { toBubbles, toCommentPage, toReplyPage } from '../src/normalize.ts'
-import { clampCount, commentBody, commentQuery, replyBody } from '../src/protocol.ts'
+import {
+  toAuthorSay, toBubbles, toCommentPage, toHotByPara, toReplyPage, toUgcCommentPage,
+} from '../src/normalize.ts'
+import {
+  clampCount, clampUgcCount, commentBody, commentQuery, replyBody, ugcQuery,
+} from '../src/protocol.ts'
 import type { CommentSession } from '../src/ports.ts'
 
 const session: CommentSession = {
@@ -14,7 +18,53 @@ const session: CommentSession = {
 
 test('气泡计数：只留正数、按段号升序并回写版本', () => {
   const out = toBubbles({ code: 0, data: { item_version: 'v9', data: { '5': { count: 2 }, '0': { count: 0 }, '3': { count: 7 } } } })
-  assert.deepEqual(out, { bubbles: [{ index: 3, count: 7 }, { index: 5, count: 2 }], itemVersion: 'v9' })
+  assert.deepEqual(out, { bubbles: [{ index: 3, count: 7 }, { index: 5, count: 2 }], hotByPara: {}, itemVersion: 'v9' })
+})
+
+test('气泡热评：idea/list 的 hot_list 与 UGC 兜底的 idea_count 都收进 DTO', () => {
+  const out = toBubbles({
+    code: 0,
+    data: {
+      item_version: 'v2',
+      data: { '1': { count: 3, hot_list: [{ common: { content: { text: '热评' } }, stat: { digg_count: 9 } }] } },
+    },
+  })
+  assert.deepEqual(out.bubbles, [{ index: 1, count: 3 }])
+  assert.deepEqual(out.hotByPara, { '1': { text: '热评', digg_count: 9 } })
+  const fallback = toBubbles({ code: 0, data: { idea_data: { '2': { idea_count: 4 } } } })
+  assert.deepEqual(fallback.bubbles, [{ index: 2, count: 4 }])
+})
+
+test('热门段评：按 comment_pos 段号保留每赞最高的一条', () => {
+  const out = toHotByPara({
+    code: 0,
+    data: { comment: [
+      { text: '低赞', digg_count: 1, comment_pos: { end_para_index: 2 } },
+      { text: '高赞', digg_count: 5, comment_pos: { end_para_index: 2 } },
+      { text: '首段', digg_count: 2, comment_pos: { start_para_index: 0 } },
+    ] },
+  })
+  assert.equal(out.byPara['2']!.text, '高赞')
+  assert.equal(out.byPara['0']!.text, '首段')
+})
+
+test('UGC 书评/章评页：comment/count/next_offset 三个分页键', () => {
+  const out = toUgcCommentPage({
+    code: 0,
+    data: { comment: [{ comment_id: 'c1', text: '书评', digg_count: 4, comment_pos: { end_para_index: 1 } }], count: 21, has_more: true, next_offset: 15 },
+  })
+  assert.equal(out['count'], 21)
+  assert.equal(out['has_more'], true)
+  assert.equal(out['next_offset'], 15)
+  const first = out['comment'] as Array<Record<string, unknown>>
+  assert.equal(first[0]!['text'], '书评')
+  assert.equal(first[0]!['diggCount'], 4)
+})
+
+test('作者有话说：topic 可包 data，空内容回 null', () => {
+  assert.equal(toAuthorSay({ code: 0, data: { topic: { pure_content: '' } } }).topic, null)
+  const out = toAuthorSay({ code: 0, data: { data: { topic: { pure_content: '作者说' } } } })
+  assert.ok(out.topic)
 })
 
 test('评论列表：映射 viewer 字段并带出段落原文', () => {
@@ -87,6 +137,15 @@ test('请求装配：参数顺序、首页 need_count、游标与上限', () => 
   const reply = replyBody({ bookId: 'b', itemId: 'c', commentId: 'cmt' }) as { comment_source: number; server_channel: number }
   assert.equal(reply['comment_source'], 502)
   assert.equal(reply['server_channel'], 18)
+  const fallbackReply = replyBody({ bookId: 'b', itemId: 'c', commentId: 'cmt' }, 2)
+  assert.equal(fallbackReply['comment_source'], 2)
   assert.equal(clampCount(99), 20)
   assert.equal(clampCount(0), 1)
+  assert.equal(clampUgcCount(99), 50)
+  // UGC GET 的 resolution 不替换星号（与 POST 不同）；encodeURIComponent 本就不转义 *，
+  // 与参考实现 fqUrlEncode 的逐字输出一致；另外多一个 cdid。
+  const ugc = ugcQuery(session, '1700000000000', [['post_id', 'p1'], ['service_id', '1']])
+  assert.match(ugc, /resolution=1920\*1080/)
+  assert.match(ugc, /cdid=/)
+  assert.match(ugc, /post_id=p1&service_id=1$/)
 })

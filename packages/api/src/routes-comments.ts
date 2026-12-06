@@ -56,7 +56,15 @@ export function registerCommentRoutes(app: FastifyInstance, deps: CommentRouteDe
       auth_required: stores.settings?.getBool('fq_comment_auth_required', true) ?? true,
       para_offset: stores.settings?.getInt('fq_comment_para_offset', 0) ?? 0,
       rate_per_min: stores.settings?.getInt('fq_comment_rate_per_min', 30) ?? 30,
-      endpoints: ['/api/paragraph/bubbles', '/api/chapter_comments', '/api/comment_replies'],
+      endpoints: [
+        '/api/paragraph/bubbles',
+        '/api/paragraph/hot_comments',
+        '/api/paragraph/author_say',
+        '/api/chapter_comments',
+        '/api/chapter_reviews',
+        '/api/book_comments',
+        '/api/comment_replies',
+      ],
     })
   })
 
@@ -112,6 +120,38 @@ export function registerCommentRoutes(app: FastifyInstance, deps: CommentRouteDe
     }
   })
 
+  // 热门段评（service_id=1）：按段号取每赞最高的一条，给阅读页热段使用。
+  app.get('/api/paragraph/hot_comments', async (req, reply) => {
+    if (!(await guard(req, reply, 'hot_comments'))) return
+    const itemId = pick(q(req), 'item_id', 'itemId')
+    if (!itemId) {
+      reply.code(400).send(fail(config.errorCode, '缺少 item_id'))
+      return
+    }
+    try {
+      return ok(await comment!.hotComments({ bookId: '', itemId, count: Number(pick(q(req), 'count')) || 20 }))
+    } catch (e) {
+      upstreamReply(reply, config, e)
+    }
+  })
+
+  // 作者有话说（item/author/speak/v）：topic 为空也照实回 null，不造一条。
+  app.get('/api/paragraph/author_say', async (req, reply) => {
+    if (!(await guard(req, reply, 'author_say'))) return
+    const query = q(req)
+    const bookId = pick(query, 'book_id', 'bookId')
+    const itemId = pick(query, 'item_id', 'itemId')
+    if (!bookId || !itemId) {
+      reply.code(400).send(fail(config.errorCode, '缺少 book_id 或 item_id'))
+      return
+    }
+    try {
+      return ok(await comment!.authorSay({ bookId, itemId }))
+    } catch (e) {
+      upstreamReply(reply, config, e)
+    }
+  })
+
   app.get('/api/chapter_comments', async (req, reply) => {
     if (!(await guard(req, reply, 'comments'))) return
     const query = q(req)
@@ -132,6 +172,50 @@ export function registerCommentRoutes(app: FastifyInstance, deps: CommentRouteDe
           sort: Number(pick(query, 'sort')) || 1,
         }),
       )
+    } catch (e) {
+      upstreamReply(reply, config, e)
+    }
+  })
+
+  // 章末章评（service_id=4）：与上面的段评列表共用 viewer 的分页形状，但上游不是同一条接口。
+  app.get('/api/chapter_reviews', async (req, reply) => {
+    if (!(await guard(req, reply, 'chapter_reviews'))) return
+    const query = q(req)
+    const bookId = pick(query, 'book_id', 'bookId')
+    const itemId = pick(query, 'item_id', 'itemId')
+    if (!bookId || !itemId) {
+      reply.code(400).send(fail(config.errorCode, '缺少 book_id 或 item_id'))
+      return
+    }
+    try {
+      return ok(await comment!.chapterComments({
+        bookId,
+        itemId,
+        count: Number(pick(query, 'count')) || 20,
+        cursor: pick(query, 'offset', 'cursor'),
+      }))
+    } catch (e) {
+      upstreamReply(reply, config, e)
+    }
+  })
+
+  // 整本书书评（service_id=2）：与章末章评走不同的 post_id/service_id，不能共用上面的端点。
+  app.get('/api/book_comments', async (req, reply) => {
+    if (!(await guard(req, reply, 'book_comments'))) return
+    const query = q(req)
+    const bookId = pick(query, 'book_id', 'bookId')
+    if (!bookId) {
+      reply.code(400).send(fail(config.errorCode, '缺少 book_id'))
+      return
+    }
+    try {
+      return ok(await comment!.bookComments({
+        bookId,
+        itemId: '',
+        count: Number(pick(query, 'count')) || 15,
+        cursor: pick(query, 'offset', 'cursor'),
+        sort: Number(pick(query, 'sort')) || 1,
+      }))
     } catch (e) {
       upstreamReply(reply, config, e)
     }

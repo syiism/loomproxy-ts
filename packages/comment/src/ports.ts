@@ -23,8 +23,9 @@ export type CommentSession = {
   cookies?: Record<string, string | number | undefined>
 }
 
-/** 签名只返回要覆盖/追加的请求头；算法与密钥留在外部协议树，不进本仓。 */
-export type CommentSigner = (url: string, body: string, session: CommentSession) => Record<string, string>
+/** 签名只返回要覆盖/追加的请求头；算法与密钥留在外部协议树，不进本仓。
+ *  GET 兜底链必须传 null（与参考实现的 fanqieSignHeaders(url, null) 同形），否则会多出 x-ss-stub。 */
+export type CommentSigner = (url: string, body: string | null, session: CommentSession) => Record<string, string>
 
 export type SessionProvider = {
   acquire(): Promise<CommentSession>

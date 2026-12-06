@@ -138,8 +138,12 @@ async function makeApp() {
   const app = buildServer({
     config, logger, upstream, host, dataSources, settings, limiter,
     comment: {
-      bubbles: async () => ({ bubbles: [{ index: 1, count: 2 }] }),
+      bubbles: async () => ({ bubbles: [{ index: 1, count: 2 }], hotByPara: {} }),
+      hotComments: async () => ({ byPara: {} }),
+      authorSay: async () => ({ topic: null }),
       comments: async () => ({ common_list_info: { cursor: '', has_more: false, total: 1 }, data_list: [] }),
+      bookComments: async () => ({ comment: [], count: 0, has_more: false, next_offset: 0 }),
+      chapterComments: async () => ({ comment: [], count: 0, has_more: false, next_offset: 0 }),
       replies: async () => ({ reply_list: [] }),
     } as unknown as CommentService,
     users, roles, plans, sessions, apiKeys, callLogs, nameCache, quota, quotaExtra, sourceGroups, blockedIPs, devices, sourceConfigs,
@@ -1650,7 +1654,7 @@ test('评论服务端点：鉴权开关、信封形状与参数校验', async ()
     const H = { authorization: `Bearer ${userToken()}` }
     const bubbles = await app.inject({ method: 'GET', url: '/api/paragraph/bubbles?book_id=b&item_id=c', headers: H })
     assert.equal(bubbles.statusCode, 200)
-    assert.deepEqual(bubbles.json(), { code: 0, msg: 'ok', data: { bubbles: [{ index: 1, count: 2 }] } })
+    assert.deepEqual(bubbles.json(), { code: 0, msg: 'ok', data: { bubbles: [{ index: 1, count: 2 }], hotByPara: {} } })
 
     const comments = await app.inject({ method: 'GET', url: '/api/chapter_comments?book_id=b&item_id=c&para_index=0', headers: H })
     assert.equal(comments.statusCode, 200)
@@ -1659,12 +1663,27 @@ test('评论服务端点：鉴权开关、信封形状与参数校验', async ()
     const missing = await app.inject({ method: 'GET', url: '/api/comment_replies?book_id=b&item_id=c', headers: H })
     assert.equal(missing.statusCode, 400)
 
+    // 新增三组端点：热门段评 / 作者有话说 / 书评与章末章评；形状仍是控制面信封
+    const hot = await app.inject({ method: 'GET', url: '/api/paragraph/hot_comments?item_id=c', headers: H })
+    assert.equal(hot.statusCode, 200)
+    assert.deepEqual((hot.json() as { data: { byPara: object } }).data.byPara, {})
+    const say = await app.inject({ method: 'GET', url: '/api/paragraph/author_say?book_id=b&item_id=c', headers: H })
+    assert.equal(say.statusCode, 200)
+    assert.equal((say.json() as { data: { topic: unknown } }).data.topic, null)
+    const book = await app.inject({ method: 'GET', url: '/api/book_comments?book_id=b', headers: H })
+    assert.equal(book.statusCode, 200)
+    const chapter = await app.inject({ method: 'GET', url: '/api/chapter_reviews?book_id=b&item_id=c', headers: H })
+    assert.equal(chapter.statusCode, 200)
+    assert.equal((await app.inject({ method: 'GET', url: '/api/book_comments', headers: H })).statusCode, 400)
+
     const status = await app.inject({
       method: 'GET', url: '/admin/comment/status',
       headers: { authorization: `Bearer ${adminToken()}` },
     })
     assert.equal(status.statusCode, 200)
-    assert.equal((status.json() as { data: { assembled: boolean } }).data.assembled, true)
+    const statusData = (status.json() as { data: { assembled: boolean; endpoints: string[] } }).data
+    assert.equal(statusData.assembled, true)
+    assert.equal(statusData.endpoints.length, 7)
     const denied = await app.inject({ method: 'GET', url: '/admin/comment/status', headers: H })
     assert.equal(denied.statusCode, 403)
   } finally {

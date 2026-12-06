@@ -166,14 +166,18 @@ Monitor 早于 Access/Billing/RateLimit；IPBlock 晚于 CORS；RequiredParams �
 | GET | `/data`, `/data/:source`, `/data/:source/:name` | 静态字典 |
 | GET | `/endpoints` | 按套餐裁剪的端点清单（必须登录归属，401 文案见 §3） |
 | GET | `/announcement` | `{content, maintenance}` |
-| GET | `/api/paragraph/bubbles?book_id=&item_id=` | 评论域：番茄段落评论气泡计数，回 `{bubbles:[{index,count}]}`（控制面信封） |
-| GET | `/api/chapter_comments?book_id=&item_id=&para_index=&cursor=&count=&sort=` | 评论域：段评/章评列表，形状对齐 comment-viewer 的 paragraph adapter |
-| GET | `/api/comment_replies?comment_id=&book_id=&item_id=&cursor=&count=` | 评论域：二级回复列表，形状对齐 viewer 的 defaultParseReplyResponse |
-| GET | `/admin/comment/status` | 评论治理面板只读状态：是否装配、开关、段号偏移、每 IP 限频与三条端点清单；仅管理员 |
+| GET | `/api/paragraph/bubbles?book_id=&item_id=` | 评论域：段落气泡与热评，回 `{bubbles:[{index,count}],hotByPara}`（控制面信封） |
+| GET | `/api/paragraph/hot_comments?item_id=&count=` | 评论域：热门段评，回 `{byPara:{段号:comment}}` |
+| GET | `/api/paragraph/author_say?book_id=&item_id=` | 评论域：作者有话说，回 `{topic}`（无内容回 null） |
+| GET | `/api/chapter_comments?book_id=&item_id=&para_index=&cursor=&count=&sort=` | 评论域：段评列表，形状对齐 comment-viewer 的 paragraph adapter |
+| GET | `/api/book_comments?book_id=&offset=&count=&sort=` | 评论域：整本书书评，回 `{comment,count,has_more,next_offset}` |
+| GET | `/api/chapter_reviews?book_id=&item_id=&offset=&count=` | 评论域：章末章评，回同一分页形状 |
+| GET | `/api/comment_replies?comment_id=&book_id=&item_id=&cursor=&count=` | 评论域：二级回复列表，形状对齐 viewer 的 `defaultParseReplyResponse` |
+| GET | `/admin/comment/status` | 评论治理面板只读状态：是否装配、开关、段号偏移、每 IP 限频与七条端点清单；仅管理员 |
 
 **CORS**：网关定位为任意来源可带 Cookie 调用。`onRequest` 回显请求的 `Origin`（不写 `*`——规范不允许 `*` 配 credentials）、带 `Access-Control-Allow-Credentials: true`；`OPTIONS` 预检直接 204，放行 GET/POST/PUT/PATCH/DELETE/OPTIONS 与常用鉴权头。
 
-三条 `/api/*` 评论端点属于**新治理域**，不占五动作数据面契约：默认要求登录会话（env 静态键不算身份）；设置项 `fq_comment_auth_required=false` 时可匿名调用，但 IP 黑名单与每 IP 限频始终生效，`/admin/comment/status` 仍只给管理员。成功仍取 `payload.data`，失败是控制面 `{code,msg}`。协议树缺失或设置项关闭时回 501，不返回空列表。
+七条 `/api/*` 评论端点属于**新治理域**，不占五动作数据面契约：默认要求登录会话（env 静态键不算身份）；设置项 `fq_comment_auth_required=false` 时可匿名调用，但 IP 黑名单与每 IP 限频始终生效，`/admin/comment/status` 仍只给管理员。成功仍取 `payload.data`，失败是控制面 `{code,msg}`。协议树缺失或设置项关闭时回 501，不返回空列表。上游主链（POST）失败或空列表时按 `comment-ui` 的顺序走 UGC GET 兜底；GET 签名 body 必须为 `null`，否则 `x-ss-stub` 会漂移。
 
 ### 6.2 用户域
 

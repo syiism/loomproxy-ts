@@ -85,8 +85,14 @@ export const adminApi = {
   // 评论治理：状态读数与三条真网探针端点（沿用 comment-viewer 内置路径）
   commentStatus: () => request('/admin/comment/status'),
   commentBubbles: ({ book_id, item_id }) => request('/api/paragraph/bubbles', { query: { book_id, item_id } }),
+  commentHotParagraphs: ({ item_id, count = 20 }) => request('/api/paragraph/hot_comments', { query: { item_id, count } }),
+  commentAuthorSay: ({ book_id, item_id }) => request('/api/paragraph/author_say', { query: { book_id, item_id } }),
   commentList: ({ book_id, item_id, para_index = 0, cursor = '', count = 20, sort = 1 }) =>
     request('/api/chapter_comments', { query: { book_id, item_id, para_index, cursor, count, sort } }),
+  commentBookList: ({ book_id, offset = 0, count = 15, sort = 1 }) =>
+    request('/api/book_comments', { query: { book_id, offset, count, sort } }),
+  commentChapterList: ({ book_id, item_id, offset = 0, count = 20 }) =>
+    request('/api/chapter_reviews', { query: { book_id, item_id, offset, count } }),
   commentReplies: ({ comment_id, book_id, item_id, cursor = '', count = 20 }) =>
     request('/api/comment_replies', { query: { comment_id, book_id, item_id, cursor, count } }),
   // 额度套餐与限制

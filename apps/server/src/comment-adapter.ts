@@ -22,7 +22,7 @@ type SessionModule = {
 }
 
 type SignModule = {
-  fanqieSignHeaders(url: string, body: string, opts: { aid: number; user_agent: string }): Record<string, string>
+  fanqieSignHeaders(url: string, body: string | null, opts: { aid: number; user_agent: string }): Record<string, string>
 }
 
 function isRisk(err: unknown): boolean {
