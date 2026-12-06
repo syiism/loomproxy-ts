@@ -35,6 +35,34 @@ test('气泡热评：idea/list 的 hot_list 与 UGC 兜底的 idea_count 都收�
   assert.deepEqual(fallback.bubbles, [{ index: 2, count: 4 }])
 })
 
+test('章评顶层 user_info：用户名与头像不能回落成匿名为空', () => {
+  // postdata/comment/v 的 service_id=4 把用户放在评论对象顶层，没有 common 包层
+  const out = toUgcCommentPage({
+    code: 0,
+    data: {
+      comment: [{
+        comment_id: 'ch1',
+        text: '章评正文',
+        create_timestamp: 1789561733,
+        digg_count: 2,
+        reply_count: 0,
+        user_info: {
+          user_id: '#c1967_abc', user_name: '蓬恩加岛的沐璃沐璃',
+          user_avatar: 'https://p3-novel.byteimg.com/a.png',
+          is_author: false, is_vip: true, is_official_cert: true, has_medal: true, gender: 1, description: '简介',
+        },
+      }],
+      count: 1, has_more: false, next_offset: 1,
+    },
+  })
+  const c = (out['comment'] as Array<Record<string, any>>)[0]!
+  assert.equal(c['userInfo']['userName'], '蓬恩加岛的沐璃沐璃')
+  assert.equal(c['userInfo']['avatar'], 'https://p3-novel.byteimg.com/a.png')
+  assert.equal(c['tags']['isVip'], true)
+  assert.equal(c['tags']['isOfficialCert'], true)
+  assert.equal(c['tags']['description'], '简介')
+})
+
 test('热门段评：按 comment_pos 段号保留每赞最高的一条', () => {
   const out = toHotByPara({
     code: 0,

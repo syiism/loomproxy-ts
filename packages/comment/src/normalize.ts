@@ -24,9 +24,13 @@ function boolean(v: unknown): boolean {
   return v === true || v === 1 || v === '1'
 }
 
-function baseInfo(common: Obj | undefined): Obj {
-  const info = asObj(common?.['user_info']) ?? asObj(common?.['user']) ?? {}
-  return asObj(info['base_info']) ?? info ?? {}
+/** 用户信息位置有三代写法：common.user_info.base_info、顶层 user_info、Common.user_info。
+ *  章评（postdata service_id=4）与部分 UGC 页把用户放在评论对象顶层，漏看就会出现
+ *  「匿名用户 + 空头像」，所以这里统一收口，不要在每个调用点各写一份。 */
+function userInfoOf(c: Obj, common: Obj): Obj {
+  const raw = asObj(common['user_info']) ?? asObj(c['user_info']) ?? asObj(common['user']) ?? asObj(c['user'])
+  if (!raw) return {}
+  return asObj(raw['base_info']) ?? raw
 }
 
 function imagesOf(content: Obj | undefined): Array<{ url: string; width: number; height: number }> {
@@ -123,7 +127,7 @@ function normalizeComment(raw: unknown, paragraphText: string): Obj | undefined 
 function normalizeUgcComment(c: Obj, paragraphText = ''): Obj {
   const common = asObj(c['common']) ?? asObj(c['Common']) ?? {}
   const content = asObj(common['content']) ?? asObj(c['content']) ?? {}
-  const user = baseInfo(common)
+  const user = userInfoOf(c, common)
   const stat = asObj(c['stat']) ?? {}
   const expand = asObj(c['expand']) ?? {}
   const action = asObj(c['user_action'])
@@ -202,7 +206,7 @@ function normalizeReply(raw: unknown, nested = false): Obj | undefined {
   if (!r) return undefined
   const common = asObj(r['Common']) ?? asObj(r['common']) ?? {}
   const content = asObj(common['content']) ?? {}
-  const user = baseInfo(common)
+  const user = userInfoOf(r, common)
   const stat = asObj(r['stat']) ?? {}
   const action = asObj(r['user_action'])
   const sub = asArray(r['sub_reply'])
