@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-27T00:15:17Z",
-  "updated_at": "2026-12-06T09:31:02Z",
+  "updated_at": "2026-12-06T09:35:52Z",
   "files": {
     ".env.example": {
       "role": "index",
@@ -41,9 +41,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "59aa328f898ac29d2065c5cb208cf1db88167dfa3fa7728251020720207ef559",
-      "size": 72687,
-      "normalized_sha256": "59aa328f898ac29d2065c5cb208cf1db88167dfa3fa7728251020720207ef559"
+      "sha256": "33eb71b28d7fee15f5b7175aab04f4b0666beb527638862cede474a740699e05",
+      "size": 72779,
+      "normalized_sha256": "33eb71b28d7fee15f5b7175aab04f4b0666beb527638862cede474a740699e05"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -95,9 +95,9 @@
     },
     "docs/方案/评论服务.md": {
       "role": "index",
-      "sha256": "a57894b5884a5f16c39c833e182f96f670753af7879c8ecab0923cfe029730cf",
-      "size": 8635,
-      "normalized_sha256": "a57894b5884a5f16c39c833e182f96f670753af7879c8ecab0923cfe029730cf"
+      "sha256": "cebdc46674d8f8881372df15aa9812b7d2dbc0d7abaea71a9ba7e839417d8167",
+      "size": 8897,
+      "normalized_sha256": "cebdc46674d8f8881372df15aa9812b7d2dbc0d7abaea71a9ba7e839417d8167"
     },
     "docs/方案/迁移-TS-1-接口契约.md": {
       "role": "index",
@@ -1139,9 +1139,9 @@
     },
     "tools/comment-run.mjs": {
       "role": "index",
-      "sha256": "ff44a5c1124be8dbf676a3289dc4de08c7d9321402c1929efc655a4c1389ec57",
-      "size": 3267,
-      "normalized_sha256": "ff44a5c1124be8dbf676a3289dc4de08c7d9321402c1929efc655a4c1389ec57"
+      "sha256": "1872d9f8f746af29a74d45ecc845e7689e43fd16a8df967bfe785d3e11489079",
+      "size": 3806,
+      "normalized_sha256": "1872d9f8f746af29a74d45ecc845e7689e43fd16a8df967bfe785d3e11489079"
     },
     "tools/data/static/deqi_novel/deqi_cats.json": {
       "role": "index",
@@ -1409,9 +1409,9 @@
     },
     "web/src/pages/admin/Comments.vue": {
       "role": "index",
-      "sha256": "990c067e3063bc69f3f650bd728ee85fb3040b1d29981c12b2dd332081f46677",
-      "size": 8211,
-      "normalized_sha256": "990c067e3063bc69f3f650bd728ee85fb3040b1d29981c12b2dd332081f46677"
+      "sha256": "8d86db323c7b82a849d7072ec196d2d1a57012e8e2e724cd7a5eca8306490ec6",
+      "size": 9931,
+      "normalized_sha256": "8d86db323c7b82a849d7072ec196d2d1a57012e8e2e724cd7a5eca8306490ec6"
     },
     "web/src/pages/admin/Datasources.vue": {
       "role": "index",
