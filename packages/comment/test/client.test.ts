@@ -60,6 +60,18 @@ test('回复：502 空列表后换 comment_source=2，再兜底 UGC 明细', asy
   assert.equal(JSON.parse(calls[1]!.body!)['comment_source'], 2)
 })
 
+test('回复：主链 code=0 空列表时，后续兜底失败也不翻 502', async () => {
+  const calls: Call[] = []
+  const client = clientOf([
+    { code: 0, data: { reply_list: [], comment_list_info: { total: 0, has_more: false, cursor: '0' } } },
+    new Error('HTTP 403'),
+    new Error('HTTP 403'),
+  ], calls)
+  const out = await client.replies({ bookId: 'b1', itemId: 'c1', commentId: 'cmt1' })
+  assert.deepEqual(out['reply_list'], [])
+  assert.equal(calls.length, 3)
+})
+
 test('书评：source_type=1 空列表后换 2，再兜底 novel_comment/book', async () => {
   const calls: Call[] = []
   const client = clientOf([

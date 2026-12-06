@@ -215,7 +215,6 @@ export class CommentClient {
   }
 
   async replies(input: CommentInput): Promise<Record<string, unknown>> {
-    const hasReplies = (raw: Envelope) => (toReplyPage(raw)['reply_list'] as unknown[]).length > 0
     const attempts: Attempt[] = [
       () => this.post('replies', REPLY_PATH, String(input.commentId ?? ''), replyBody(input, 502)),
       () => this.post('replies', REPLY_PATH, String(input.commentId ?? ''), replyBody(input, 2)),
@@ -223,7 +222,22 @@ export class CommentClient {
         ['comment_id', String(input.commentId ?? '')], ['offset', String(offsetOf(input.cursor))], ['count', String(clampCount(input.count))],
       ]))),
     ]
-    const raw = await this.firstOk(attempts, hasReplies, true)
-    return toReplyPage(raw)
+    // comment-ui 的回复兜底：有条目就立即返回；上游明确 code=0 的空页也算成功，
+    // 不能因为后面兜底失败把已经拿到的空结果翻成 502。
+    let emptyOk: Envelope | undefined
+    let last: unknown = new Error('上游请求失败')
+    for (const run of attempts) {
+      try {
+        const raw = await run()
+        if (Number(raw.code) !== 0) { last = new Error(envelopeMessage(raw)); continue }
+        if ((toReplyPage(raw)['reply_list'] as unknown[]).length > 0) return toReplyPage(raw)
+        emptyOk ??= raw
+        last = raw
+      } catch (e) {
+        last = e
+      }
+    }
+    if (emptyOk) return toReplyPage(emptyOk)
+    throw upstreamError(last)
   }
 }
