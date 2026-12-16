@@ -1,0 +1,79 @@
+{
+  "kind": "service",
+  "id": "comment",
+  "display": "评论服务",
+  "description": "番茄段评/章评/书评/回复服务（外部服务扩展包，签名会话来自外部协议树）",
+  "sdk_version": "^2",
+  "version": "1.0.0",
+  "entry": "./index.mjs",
+  "isolation": "in-process",
+  "profile": "legacy-comment",
+  "operations": [
+    {
+      "id": "bubbles",
+      "method": "GET",
+      "path": "/api/paragraph/bubbles",
+      "display": "段落气泡",
+      "description": "段落气泡计数与热评摘要",
+      "params": ["book_id", "bookId", "item_id", "itemId"],
+      "required": []
+    },
+    {
+      "id": "hot_comments",
+      "method": "GET",
+      "path": "/api/paragraph/hot_comments",
+      "display": "热门段评",
+      "description": "全章热门段评",
+      "params": ["item_id", "itemId", "count"],
+      "required": []
+    },
+    {
+      "id": "author_say",
+      "method": "GET",
+      "path": "/api/paragraph/author_say",
+      "display": "作者有话说",
+      "description": "章节作者有话说",
+      "params": ["book_id", "bookId", "item_id", "itemId"],
+      "required": []
+    },
+    {
+      "id": "comments",
+      "method": "GET",
+      "path": "/api/chapter_comments",
+      "display": "段评列表",
+      "description": "章内段评列表",
+      "params": ["book_id", "bookId", "item_id", "itemId", "para_index", "paraId", "cursor", "count", "sort"],
+      "required": []
+    },
+    {
+      "id": "chapter_reviews",
+      "method": "GET",
+      "path": "/api/chapter_reviews",
+      "display": "章末章评",
+      "description": "章末章评列表",
+      "params": ["book_id", "bookId", "item_id", "itemId", "offset", "cursor", "count"],
+      "required": []
+    },
+    {
+      "id": "book_comments",
+      "method": "GET",
+      "path": "/api/book_comments",
+      "display": "整本书书评",
+      "description": "整本书书评列表",
+      "params": ["book_id", "bookId", "offset", "cursor", "count", "sort"],
+      "required": []
+    },
+    {
+      "id": "replies",
+      "method": "GET",
+      "path": "/api/comment_replies",
+      "display": "二级回复",
+      "description": "评论二级回复列表",
+      "params": ["comment_id", "commentId", "book_id", "bookId", "item_id", "itemId", "cursor", "count"],
+      "required": []
+    }
+  ],
+  "config": [
+    { "key": "fq_comment_para_offset", "type": "number", "default": "0", "description": "番茄段号偏移" }
+  ]
+}

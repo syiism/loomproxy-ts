@@ -82,19 +82,33 @@ export const adminApi = {
   createSetting: (payload) => request('/admin/settings', { method: 'POST', body: payload }),
   updateSetting: (key, value) => request('/admin/settings/' + encodeURIComponent(key), { method: 'PUT', body: { value } }),
   deleteSetting: (key) => request('/admin/settings/' + encodeURIComponent(key), { method: 'DELETE' }),
-  // 评论治理：状态读数与三条真网探针端点（沿用 comment-viewer 内置路径）
+  // ---- 统一扩展包 / 资源 / 操作治理 ----
+  listExtensions: (kind) => request('/admin/extensions', { query: { kind: kind || undefined } }),
+  availableExtensions: () => request('/admin/extensions/available'),
+  installExtensionPackage: ({ packageBase64 }) =>
+    request('/admin/extensions/install-package', { method: 'POST', body: { package: packageBase64 } }),
+  reloadAllExtensions: () => request('/admin/extensions/reload-all', { method: 'POST' }),
+  extensionAction: (kind, id, action) =>
+    request('/admin/extensions/' + kind + '/' + encodeURIComponent(id) + '/' + action, { method: 'POST' }),
+  getExtensionDiagnostics: (kind, id) =>
+    request('/admin/extensions/' + kind + '/' + encodeURIComponent(id) + '/diagnostics'),
+  listResources: (kind) => request('/admin/resources', { query: { kind: kind || undefined } }),
+  getResource: (kind, id) => request('/admin/resources/' + kind + '/' + encodeURIComponent(id)),
+  updateResource: (kind, id, payload) =>
+    request('/admin/resources/' + kind + '/' + encodeURIComponent(id), { method: 'PATCH', body: payload }),
+  resourceAction: (kind, id, action) =>
+    request('/admin/resources/' + kind + '/' + encodeURIComponent(id) + '/' + action, { method: 'POST' }),
+  getResourceDiagnostics: (kind, id) =>
+    request('/admin/resources/' + kind + '/' + encodeURIComponent(id) + '/diagnostics'),
+  listOperations: ({ kind = '', resource = '', q = '' } = {}) =>
+    request('/admin/operations', { query: { kind: kind || undefined, resource: resource || undefined, q: q || undefined } }),
+  getOperation: (id) => request('/admin/operations/' + encodeURIComponent(id)),
+  getEffectivePolicy: (id) => request('/admin/operations/' + encodeURIComponent(id) + '/effective-policy'),
+  getOperationDiagnostics: (id) => request('/admin/operations/' + encodeURIComponent(id) + '/diagnostics'),
+  updateOperation: (id, payload) =>
+    request('/admin/operations/' + encodeURIComponent(id), { method: 'PATCH', body: payload }),
+  // 评论治理兼容读数（旧脚本仍在用；评论能力已作为外部 service:comment 扩展包装载）
   commentStatus: () => request('/admin/comment/status'),
-  commentBubbles: ({ book_id, item_id }) => request('/api/paragraph/bubbles', { query: { book_id, item_id } }),
-  commentHotParagraphs: ({ item_id, count = 20 }) => request('/api/paragraph/hot_comments', { query: { item_id, count } }),
-  commentAuthorSay: ({ book_id, item_id }) => request('/api/paragraph/author_say', { query: { book_id, item_id } }),
-  commentList: ({ book_id, item_id, para_index = 0, cursor = '', count = 20, sort = 1 }) =>
-    request('/api/chapter_comments', { query: { book_id, item_id, para_index, cursor, count, sort } }),
-  commentBookList: ({ book_id, offset = 0, count = 15, sort = 1 }) =>
-    request('/api/book_comments', { query: { book_id, offset, count, sort } }),
-  commentChapterList: ({ book_id, item_id, offset = 0, count = 20 }) =>
-    request('/api/chapter_reviews', { query: { book_id, item_id, offset, count } }),
-  commentReplies: ({ comment_id, book_id, item_id, cursor = '', count = 20 }) =>
-    request('/api/comment_replies', { query: { comment_id, book_id, item_id, cursor, count } }),
   // 额度套餐与限制
   listPlans: () => request('/admin/quotas/plans'),
   createPlan: (payload) => request('/admin/quotas/plans', { method: 'POST', body: payload }),

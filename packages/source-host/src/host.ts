@@ -3,9 +3,10 @@
 // in-process 模型下**代码不会被回收**，所以换代只是换注册表指针（迁移-TS-4 §2/§4）。
 import { pathToFileURL } from 'node:url'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, normalize, sep } from 'node:path'
 import { pluginManifestSchema, SDK_VERSION, type PluginManifest } from '@loomproxy/contract'
+import type { Config } from '@loomproxy/kernel'
 import type { Logger, Upstream } from '@loomproxy/kernel'
 import {
   SourceRegistry,
@@ -21,6 +22,17 @@ import { describePlugin, sdkCompatible } from './manifest.ts'
 import { pluginFingerprint } from './fingerprint.ts'
 import { WorkerPluginHost } from './worker-host.ts'
 import { readZip } from './zip.ts'
+import {
+  buildRouteSnapshot,
+  createServiceSdk,
+  parseServiceManifest,
+  type NormalizedServiceManifest,
+  type RegisteredService,
+  type ServiceDefinition,
+  type ServiceFactory,
+  type ServiceHandler,
+  type ServiceRouteSnapshot,
+} from './service.ts'
 
 export type PoolSink = {
   register(name: string, entry: { provider: import('@loomproxy/contract').PoolProvider; config?: Partial<import('@loomproxy/contract').PoolConfig> }): unknown
@@ -31,6 +43,8 @@ export type HostDeps = {
   pluginDir: string
   /** 池注册表（可选）：源声明了 pool 就登记进去，装配层负责启停 */
   pools?: PoolSink
+  /** 配置（服务包工厂需要目录等读取项；缺省时用极简默认） */
+  config?: Config
   logger: Logger
   registry: SourceRegistry
   settings: SettingsStore
@@ -103,6 +117,14 @@ export class SourceHost {
   private readonly drainWaiters = new Map<string, (() => void)[]>()
   private readonly fetch: ReturnType<typeof createFetchFacade>
   private readonly deps: HostDeps
+  /** 服务型扩展包（与源插件共用 pluginDir，manifest.kind=service 区分） */
+  private readonly services = new Map<string, RegisteredService>()
+  private readonly serviceLoaded = new Map<string, { fingerprint: string; dir: string; entry: string; manifest: NormalizedServiceManifest }>()
+  private readonly serviceFailures = new Map<string, string>()
+  private readonly serviceLoadCounts = new Map<string, number>()
+  private readonly serviceLocks = new Map<string, Promise<void>>()
+  private serviceGenerationSeq = 0
+  private routeSnapshot: ServiceRouteSnapshot = buildRouteSnapshot(0, new Map())
 
   constructor(deps: HostDeps) {
     this.deps = deps
@@ -121,9 +143,16 @@ export class SourceHost {
     const codes = this.codeDirs()
     for (const code of codes) {
       // 单个插件失败不拖垮启动
-      void this.load(code).catch((e: unknown) => {
-        this.recordFailure(code, e)
-        this.deps.logger.error(`加载插件 ${code} 失败: ${errText(e)}`)
+      const isSvc = this.kindOfDir(join(this.deps.pluginDir, code)) === 'service'
+      const run = isSvc ? this.loadService(code) : this.load(code)
+      void run.catch((e: unknown) => {
+        if (isSvc) {
+          this.recordServiceFailure(code, e)
+          this.deps.logger.error(`加载服务 ${code} 失败: ${errText(e)}`)
+        } else {
+          this.recordFailure(code, e)
+          this.deps.logger.error(`加载插件 ${code} 失败: ${errText(e)}`)
+        }
       })
     }
     return this.info()
@@ -133,13 +162,32 @@ export class SourceHost {
   async scanSync(): Promise<PluginInfo[]> {
     for (const code of this.codeDirs()) {
       try {
-        await this.load(code)
+        if (this.kindOfDir(join(this.deps.pluginDir, code)) === 'service') await this.loadService(code)
+        else await this.load(code)
       } catch (e) {
-        this.recordFailure(code, e)
-        this.deps.logger.error(`加载插件 ${code} 失败: ${errText(e)}`)
+        if (this.kindOfDir(join(this.deps.pluginDir, code)) === 'service') {
+          this.recordServiceFailure(code, e)
+          this.deps.logger.error(`加载服务 ${code} 失败: ${errText(e)}`)
+        } else {
+          this.recordFailure(code, e)
+          this.deps.logger.error(`加载插件 ${code} 失败: ${errText(e)}`)
+        }
       }
     }
     return this.info()
+  }
+
+  private kindOfDir(dir: string): 'source' | 'service' {
+    try {
+      const raw = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { kind?: unknown }
+      return raw.kind === 'service' ? 'service' : 'source'
+    } catch {
+      return 'source'
+    }
+  }
+
+  kindOfDirPublic(code: string): 'source' | 'service' {
+    return this.kindOfDir(join(this.deps.pluginDir, code))
   }
 
   private codeDirs(): string[] {
@@ -170,6 +218,10 @@ export class SourceHost {
   /** 重新读当前目录；内容没变就只读状态、不换代（多版本回退由外部换目录后调这个接口） */
   async reload(code: string, opts: { force?: boolean } = {}): Promise<PluginInfo> {
     return await this.serializeReload(code, async () => {
+      if (this.services.has(code) || this.kindOfDir(join(this.deps.pluginDir, code)) === 'service') {
+        await this.reloadService(code, opts.force === true)
+        return this.serviceAsPluginInfo(code)
+      }
       try {
         await this.load(code, opts.force === true)
       } catch (e) {
@@ -192,12 +244,20 @@ export class SourceHost {
     if (files.length === 0) throw new Error('没有文件内容')
     const manifestRaw = input.files['manifest.json']
     if (manifestRaw === undefined) throw new Error('缺少 manifest.json')
-    let manifest: PluginManifest
+    let rawManifest: Record<string, unknown>
     try {
-      manifest = JSON.parse(manifestRaw) as PluginManifest
+      rawManifest = JSON.parse(manifestRaw) as Record<string, unknown>
     } catch (e) {
       throw new Error(`manifest.json 不是合法 JSON：${errText(e)}`)
     }
+    if (rawManifest['kind'] === 'service') {
+      const parsed = parseServiceManifest(rawManifest, input.code)
+      const entryRel = safeRelPath(parsed.entry)
+      if (input.files[entryRel] === undefined) throw new Error(`入口文件 ${entryRel} 不在提交的内容里`)
+      await this.writeAndActivateService(parsed.id, input.files)
+      return this.serviceAsPluginInfo(parsed.id)
+    }
+    const manifest = rawManifest as unknown as PluginManifest
     // 声明位校验走与扫描同一条（zod）：非法 media_type/version/actions 在这里就失败，
     // 不要等写进盘里再由 scan 记 failed
     pluginManifestSchema.parse(manifest)
@@ -232,12 +292,20 @@ export class SourceHost {
     }
     const manifestRaw = files['manifest.json']
     if (manifestRaw === undefined) throw new Error('包里没有 manifest.json')
-    let manifest: PluginManifest
+    let rawManifest: Record<string, unknown>
     try {
-      manifest = JSON.parse(manifestRaw) as PluginManifest
+      rawManifest = JSON.parse(manifestRaw) as Record<string, unknown>
     } catch (e) {
       throw new Error(`manifest.json 不是合法 JSON：${errText(e)}`)
     }
+    if (rawManifest['kind'] === 'service') {
+      const parsed = parseServiceManifest(rawManifest)
+      const entryRel = safeRelPath(parsed.entry)
+      if (files[entryRel] === undefined) throw new Error(`入口文件 ${entryRel} 不在提交的内容里`)
+      await this.writeAndActivateService(parsed.id, files)
+      return this.serviceAsPluginInfo(parsed.id)
+    }
+    const manifest = rawManifest as unknown as PluginManifest
     const code = String(manifest.meta?.code ?? '')
     if (!CODE_RE.test(code)) {
       throw new Error(`manifest.meta.code 缺失或非法（只允许小写字母/数字/下划线）：${code}`)
@@ -279,6 +347,352 @@ export class SourceHost {
     } finally {
       rmSync(backup, { recursive: true, force: true })
     }
+  }
+
+  private serviceAsPluginInfo(id: string): PluginInfo {
+    const s = this.services.get(id)
+    const state = s?.state === 'unready' ? 'active' : (s?.state ?? 'failed')
+    return {
+      code: id,
+      version: s?.version ?? '-',
+      state: state as PluginInfo['state'],
+      isolation: s?.isolation ?? 'in-process',
+      generation: s?.generation ?? 0,
+      loads: this.serviceLoadCounts.get(id) ?? 0,
+      inflight: s?.inflight ?? 0,
+      dir: this.serviceLoaded.get(id)?.dir ?? '',
+      ...(s?.lastError ? { last_error: s.lastError } : {}),
+    }
+  }
+
+  /** 服务包写盘 + 原子换代（与源插件同一条暂存/回滚规则） */
+  private async writeAndActivateService(id: string, files: Record<string, string>): Promise<void> {
+    const target = join(this.deps.pluginDir, id)
+    const stamp = randomBytes(6).toString('hex')
+    const staging = join(this.deps.pluginDir, `.staging-${stamp}`)
+    const backup = join(this.deps.pluginDir, `.backup-${stamp}`)
+    const hadService = this.services.has(id)
+    mkdirSync(this.deps.pluginDir, { recursive: true })
+    try {
+      for (const [rawPath, content] of Object.entries(files)) {
+        const abs = join(staging, safeRelPath(rawPath))
+        mkdirSync(dirname(abs), { recursive: true })
+        writeFileSync(abs, content)
+      }
+      if (existsSync(target)) renameSync(target, backup)
+      renameSync(staging, target)
+    } catch (e) {
+      rmSync(staging, { recursive: true, force: true })
+      if (existsSync(backup) && !existsSync(target)) renameSync(backup, target)
+      throw e
+    }
+    try {
+      await this.reloadService(id)
+    } catch (e) {
+      rmSync(target, { recursive: true, force: true })
+      if (existsSync(backup)) renameSync(backup, target)
+      if (!hadService) this.services.delete(id)
+      this.rebuildRoutes()
+      throw e
+    } finally {
+      rmSync(backup, { recursive: true, force: true })
+    }
+  }
+
+  // ---------- 服务型扩展包 ----------
+
+  private serializeService<T>(id: string, task: () => Promise<T>): Promise<T> {
+    const prev = this.serviceLocks.get(id) ?? Promise.resolve()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const chain = prev.then(() => gate)
+    this.serviceLocks.set(id, chain)
+    return prev.then(async () => {
+      try {
+        return await task()
+      } finally {
+        release()
+        if (this.serviceLocks.get(id) === chain) this.serviceLocks.delete(id)
+      }
+    })
+  }
+
+  private rebuildRoutes(): void {
+    this.routeSnapshot = buildRouteSnapshot(++this.serviceGenerationSeq, this.services)
+  }
+
+  routeTable(): ServiceRouteSnapshot {
+    return this.routeSnapshot
+  }
+
+  private recordServiceFailure(id: string, e: unknown): void {
+    const msg = errText(e)
+    this.serviceFailures.set(id, msg)
+    const cur = this.services.get(id)
+    if (cur && cur.state === 'active') {
+      // 坏版本不顶掉老代：保留老代 handler 服务，只记 lastError
+      cur.lastError = msg
+      this.rebuildRoutes()
+      return
+    }
+    let operations = cur?.operations ?? []
+    let manifest: NormalizedServiceManifest['raw'] | undefined = cur?.manifest
+    try {
+      const raw = JSON.parse(readFileSync(join(this.deps.pluginDir, id, 'manifest.json'), 'utf8'))
+      const parsed = parseServiceManifest(raw, id)
+      operations = parsed.operations
+      manifest = parsed.raw
+    } catch {
+      /* manifest 本身坏了：留空操作表，管理面仍能看到 failed 记录 */
+    }
+    const failed: RegisteredService = {
+      id,
+      name: cur?.name ?? id,
+      kind: 'service',
+      resource: `service:${id}`,
+      version: cur?.version ?? '-',
+      state: 'failed',
+      isolation: 'in-process',
+      generation: cur?.generation ?? this.serviceGenerationSeq,
+      loads: cur?.loads ?? 0,
+      inflight: cur?.inflight ?? 0,
+      ready: false,
+      lastError: msg,
+      ...(manifest ? { manifest } : {}),
+      operations,
+      handlers: cur?.handlers ?? {},
+    }
+    this.services.set(id, failed)
+    this.rebuildRoutes()
+  }
+
+  /** 加载服务包：manifest 归一化 → 校验路由冲突 → import 工厂 → 原子替换路由表 */
+  private async loadService(id: string, force = false): Promise<void> {
+    const dir = join(this.deps.pluginDir, id)
+    const manifestPath = join(dir, 'manifest.json')
+    if (!existsSync(manifestPath)) throw new Error(`缺少 manifest.json: ${manifestPath}`)
+    let raw: unknown
+    try {
+      raw = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    } catch (e) {
+      throw new Error(`manifest.json 不是合法 JSON：${errText(e)}`)
+    }
+    const parsed = parseServiceManifest(raw, id)
+    if (parsed.entry.includes('..')) throw new Error(`非法入口路径：${parsed.entry}`)
+    const entryPath = join(dir, parsed.entry)
+    if (!existsSync(entryPath)) throw new Error(`入口文件不存在：${parsed.entry}`)
+
+    const fingerprint = pluginFingerprint(dir)
+    const current = this.services.get(id)
+    const prior = this.serviceLoaded.get(id)
+    if (!force && current && current.state === 'active' && prior?.fingerprint === fingerprint) {
+      this.landServiceDeclarations(parsed)
+      return
+    }
+
+    const url = `${pathToFileURL(entryPath).href}?v=${encodeURIComponent(parsed.version)}-${Date.now()}-${++importSeq}`
+    const mod = (await import(url)) as { default?: ServiceFactory | ServiceDefinition }
+    if (!mod.default) throw new Error('服务入口必须 export default (sdk) => ({ handlers })')
+    const sdk = createServiceSdk({
+      id,
+      version: parsed.version,
+      config: this.deps.config ?? ({} as Config),
+      logger: this.deps.logger,
+      settings: this.deps.settings,
+      upstream: this.deps.upstream,
+      ...(this.deps.pools ? { pools: this.deps.pools as unknown as { get(name: string): unknown } } : {}),
+    })
+    const rawDef = typeof mod.default === 'function' ? await mod.default(sdk) : mod.default
+    if (!rawDef || typeof rawDef !== 'object') throw new Error('服务工厂必须返回对象')
+    const def = rawDef as ServiceDefinition
+    const handlers = (def.handlers ?? {}) as Record<string, ServiceHandler>
+    // 同 id 自身之外的路由冲突检测（冲突不顶掉老版本）
+    const candidateRoutes = parsed.operations
+    for (const [otherId, other] of this.services) {
+      if (otherId === id || other.state === 'failed') continue
+      for (const op of candidateRoutes) {
+        for (const oop of other.operations) {
+          if (oop.method === op.method && oop.matcher.source === op.matcher.source) {
+            throw new Error(`路由冲突：${op.method} ${op.path} 已被服务 ${otherId}:${oop.id} 占用`)
+          }
+        }
+      }
+    }
+    const ready = def.ready !== false
+    if (ready) {
+      for (const op of candidateRoutes) {
+        if (typeof handlers[op.id] !== 'function') {
+          throw new Error(`manifest 声明了操作 ${op.id}，但入口没有对应 handler`)
+        }
+      }
+    }
+    const prev = this.services.get(id)
+    this.landServiceDeclarations(parsed)
+    if (def.onBoot) {
+      await def.onBoot({ settings: this.deps.settings, log: (m) => this.deps.logger.info(`onBoot[${id}]: ${m}`) })
+    }
+    const generation = ++this.serviceGenerationSeq
+    const next: RegisteredService = {
+      id,
+      name: parsed.display,
+      kind: 'service',
+      resource: `service:${id}`,
+      version: parsed.version,
+      state: ready ? 'active' : 'unready',
+      isolation: parsed.isolation,
+      generation,
+      loads: (this.serviceLoadCounts.get(id) ?? 0) + 1,
+      inflight: this.inflight.get(`@service:${id}`) ?? 0,
+      ready,
+      ...(def.diagnostics !== undefined ? { diagnostics: def.diagnostics } : {}),
+      ...(parsed.diagnostics !== undefined ? { diagnostics: parsed.diagnostics } : {}),
+      manifest: parsed.raw,
+      operations: parsed.operations,
+      handlers,
+      def,
+    }
+    this.serviceLoadCounts.set(id, next.loads)
+    this.services.set(id, next)
+    this.serviceLoaded.set(id, { fingerprint, dir, entry: entryPath, manifest: parsed })
+    this.serviceFailures.delete(id)
+    this.rebuildRoutes()
+    this.deps.logger.info(`服务 ${id}@${parsed.version} 已生效（generation=${generation}）`)
+    if (prev && prev !== next) {
+      await this.drain(`@service:${id}`)
+      if (prev.def?.dispose) {
+        try {
+          await prev.def.dispose()
+        } catch (e) {
+          this.deps.logger.warn(`服务 ${id}@${prev.version} dispose 失败: ${errText(e)}`)
+        }
+      }
+    }
+  }
+
+  private landServiceDeclarations(parsed: NormalizedServiceManifest): void {
+    if (parsed.config.length > 0) this.deps.settings.register(parsed.config)
+  }
+
+  private async reloadService(id: string, force = false): Promise<void> {
+    await this.serializeService(id, async () => {
+      try {
+        await this.loadService(id, force)
+      } catch (e) {
+        this.recordServiceFailure(id, e)
+        throw e
+      }
+    })
+  }
+
+  /** 运行期/兼容注入的服务（不落盘）：与磁盘服务共享路由表与治理视图 */
+  addRuntimeService(input: {
+    id: string
+    display?: string
+    description?: string
+    version?: string
+    profile?: NormalizedServiceManifest['profile']
+    operations: NormalizedServiceManifest['operations']
+    config?: NormalizedServiceManifest['config']
+    handlers: Record<string, ServiceHandler>
+    ready?: boolean
+    diagnostics?: unknown
+  }): RegisteredService {
+    const id = input.id
+    const existing = this.services.get(id)
+    const generation = ++this.serviceGenerationSeq
+    const next: RegisteredService = {
+      id,
+      name: input.display ?? id,
+      kind: 'service',
+      resource: `service:${id}`,
+      version: input.version ?? '0.0.0',
+      state: input.ready === false ? 'unready' : 'active',
+      isolation: 'in-process',
+      generation,
+      loads: (existing?.loads ?? 0) + 1,
+      inflight: this.inflight.get(`@service:${id}`) ?? 0,
+      ready: input.ready !== false,
+      ...(input.diagnostics !== undefined ? { diagnostics: input.diagnostics } : {}),
+      operations: input.operations,
+      handlers: input.handlers,
+    }
+    this.services.set(id, next)
+    if (input.config?.length) this.deps.settings.register(input.config)
+    this.serviceLoadCounts.set(id, next.loads)
+    this.rebuildRoutes()
+    return next
+  }
+
+  serviceInfo(): RegisteredService[] {
+    return [...this.services.values()].sort((a, b) => a.id.localeCompare(b.id)).map((s) => ({ ...s, inflight: s.inflight }))
+  }
+
+  getService(id: string): RegisteredService | undefined {
+    return this.services.get(id)
+  }
+
+  async reloadServiceById(id: string, opts: { force?: boolean } = {}): Promise<RegisteredService> {
+    if (!this.serviceLoaded.has(id)) {
+      // 运行期注入的服务没有磁盘源码，reload 只做状态复读
+      const cur = this.services.get(id)
+      if (!cur) throw new Error(`服务 ${id} 未加载`)
+      return cur
+    }
+    await this.reloadService(id, opts.force === true)
+    return this.services.get(id) as RegisteredService
+  }
+
+  disableService(id: string): RegisteredService {
+    const cur = this.services.get(id)
+    if (!cur) throw new Error(`服务 ${id} 未注册`)
+    cur.state = 'disabled'
+    this.rebuildRoutes()
+    return cur
+  }
+
+  enableService(id: string): RegisteredService {
+    const cur = this.services.get(id)
+    if (!cur) throw new Error(`服务 ${id} 未注册`)
+    if (cur.state !== 'disabled') throw new Error(`只有已禁用的服务可以启用：${id}`)
+    cur.state = cur.ready ? 'active' : 'unready'
+    this.rebuildRoutes()
+    return cur
+  }
+
+  async unloadService(id: string): Promise<void> {
+    const cur = this.services.get(id)
+    if (!cur) return
+    await this.drain(`@service:${id}`)
+    if (cur.def?.dispose) await cur.def.dispose()
+    this.services.delete(id)
+    this.serviceLoaded.delete(id)
+    this.serviceFailures.delete(id)
+    this.serviceLoadCounts.delete(id)
+    this.rebuildRoutes()
+  }
+
+  beginService(id: string): void {
+    const key = `@service:${id}`
+    const n = (this.inflight.get(key) ?? 0) + 1
+    this.inflight.set(key, n)
+    const cur = this.services.get(id)
+    if (cur) cur.inflight = n
+  }
+
+  endService(id: string): void {
+    const key = `@service:${id}`
+    const n = (this.inflight.get(key) ?? 1) - 1
+    const cur = this.services.get(id)
+    if (n <= 0) {
+      this.inflight.delete(key)
+      if (cur) cur.inflight = 0
+      const waiters = this.drainWaiters.get(key) ?? []
+      this.drainWaiters.delete(key)
+      for (const w of waiters) w()
+      return
+    }
+    this.inflight.set(key, n)
+    if (cur) cur.inflight = n
   }
 
   /** 声明落地：幂等；代码没变的 reload 也重跑一次，便于修被误删的设置/配置行 */
@@ -464,11 +878,19 @@ export class SourceHost {
   // ---------- 下线 ----------
 
   disable(code: string): void {
+    if (this.services.has(code) || this.kindOfDir(join(this.deps.pluginDir, code)) === 'service') {
+      this.disableService(code)
+      return
+    }
     this.registry.setState(code, 'disabled')
   }
 
   /** 启用：只翻状态，不重新 import（与 disable 对称） */
   enable(code: string): PluginInfo {
+    if (this.services.has(code) || this.kindOfDir(join(this.deps.pluginDir, code)) === 'service') {
+      this.enableService(code)
+      return this.serviceAsPluginInfo(code)
+    }
     const cur = this.registry.get(code)
     if (!cur) throw new Error(`插件 ${code} 未注册`)
     if (cur.state !== 'disabled') throw new Error(`只有已禁用的插件可以启用：${code}`)
@@ -478,11 +900,15 @@ export class SourceHost {
 
   /** 磁盘上有、但不在注册表里的 code（unload 之后靠「注册」装回来） */
   availableCodes(): string[] {
-    return this.codeDirs().filter((code) => !this.registry.get(code))
+    return this.codeDirs().filter((code) => !this.registry.get(code) && !this.services.get(code))
   }
 
   /** 卸载：摘注册表（等价 Go 版"摘导入 + 重启"，但不用重启） */
   async unload(code: string): Promise<void> {
+    if (this.services.has(code) || this.kindOfDir(join(this.deps.pluginDir, code)) === 'service') {
+      await this.unloadService(code)
+      return
+    }
     const cur = this.registry.get(code)
     const poolName = cur?.def.pool?.name
     const worker = this.workers.get(code)
@@ -505,6 +931,15 @@ export class SourceHost {
       await worker.drain(2_000)
       await worker.terminate()
       this.workers.delete(code)
+    }
+    for (const [, svc] of this.services) {
+      if (svc.def?.dispose) {
+        try {
+          await svc.def.dispose()
+        } catch {
+          /* 收尾不阻断 */
+        }
+      }
     }
   }
 

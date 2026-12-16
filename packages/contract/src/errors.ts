@@ -26,7 +26,8 @@ export class ClientCanceled extends AppError {
 }
 
 export function isUpstreamError(e: unknown): e is UpstreamError {
-  return e instanceof UpstreamError
+  // 外部扩展包可能自带 UpstreamError 实现（名称/状态码同口径），按鸭子类型也认
+  return e instanceof UpstreamError || (e instanceof Error && e.name === 'UpstreamError' && typeof (e as { statusCode?: unknown }).statusCode === 'number')
 }
 
 // 脱敏：错误文案里常内嵌完整签名 URL（app_key/sig/device_sn），日志与下游都不得原样外泄。

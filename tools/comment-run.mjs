@@ -6,8 +6,7 @@
 import { loadConfig, createLogger, Upstream, TtlCache } from '../packages/kernel/src/index.ts'
 import { createFetchFacade } from '../packages/source-kit/src/index.ts'
 import { InMemorySettings } from '../packages/store/src/index.ts'
-import { CommentClient } from '../packages/comment/src/index.ts'
-import { createCommentPorts } from '../apps/server/src/comment-adapter.ts'
+import { CommentClient, createCommentPorts } from '../packages/comment/src/index.ts'
 
 const [itemId, bookIdArg, commentIdArg] = process.argv.slice(2)
 if (!itemId) {

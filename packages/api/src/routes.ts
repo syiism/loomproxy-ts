@@ -7,17 +7,13 @@ import type { DataSourceStore } from '@loomproxy/store'
 import type { SourceHost } from '@loomproxy/source-host'
 import { registerAdminRoutes } from './admin/index.ts'
 import { registerAuthRoutes } from './routes-auth.ts'
-import { registerCommentRoutes } from './routes-comments.ts'
 import { registerControlRoutes as registerSourceRoutes } from './routes-control.ts'
 import type { ApiStores } from './stores.ts'
-import type { CommentService } from '@loomproxy/comment'
 
 export type RouteDeps = {
   config: Config
   host: SourceHost
   dataSources: DataSourceStore
-  /** 评论服务由 compose 注入；协议树缺失时为空，端点回 501 */
-  comment?: CommentService
   /** 内存账本（与 dispatch 同一个实例）：总览的「扣减冷却」读数从这里取 */
   ledger?: Ledger
   limiter?: RateLimiter
@@ -67,6 +63,5 @@ export function registerControlRoutes(app: FastifyInstance, deps: RouteDeps): vo
   registerSourceRoutes(app, { config: deps.config, host: deps.host, dataSources: deps.dataSources, stores })
   registerAuthRoutes(app, { config: deps.config, stores })
   registerAdminRoutes(app, { config: deps.config, stores, dataSources: deps.dataSources, host: deps.host, ...(deps.ledger ? { ledger: deps.ledger } : {}) })
-  registerCommentRoutes(app, { config: deps.config, stores, ...(deps.comment ? { comment: deps.comment } : {}), ...(deps.limiter ? { limiter: deps.limiter } : {}) })
 }
 

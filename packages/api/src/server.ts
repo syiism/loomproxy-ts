@@ -23,7 +23,8 @@ import type {
 } from '@loomproxy/store'
 import type { DbUsers } from '@loomproxy/store'
 import type { SourceHost } from '@loomproxy/source-host'
-import type { CommentService } from '@loomproxy/comment'
+import type { LegacyCommentService } from './legacy-comment.ts'
+import { createGatewayHandler, registerLegacyCommentService } from './service-dispatch.ts'
 import { Ledger, RateLimiter } from '@loomproxy/gate'
 import type { Pool } from '@loomproxy/pool'
 import { callMetaOf, toCallLogRow } from './calls.ts'
@@ -38,8 +39,8 @@ export type ApiDeps = {
   host: SourceHost
   dataSources: DataSourceStore
   settings: SettingsStore
-  /** 评论域服务；未装配时三条 /api 端点回 501 */
-  comment?: CommentService
+  /** 兼容注入的旧评论服务对象（新部署改用外部服务扩展包；未安装时 /api/* 服务路由不存在 → 404） */
+  comment?: LegacyCommentService
   users?: DbUsers
   roles?: RoleStore
   plans?: PlanStore
@@ -127,11 +128,13 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
   const ledger = deps.ledger ?? new Ledger()
   const limiter = deps.limiter ?? new RateLimiter()
 
+  // 兼容注入：把旧 CommentService 对象包装为进程内 service:comment 扩展包（核心不再内置评论实现）
+  if (deps.comment) registerLegacyCommentService(deps.host, deps.comment, deps.config)
+
   registerControlRoutes(app, {
     config: deps.config,
     host: deps.host,
     dataSources: deps.dataSources,
-    ...(deps.comment ? { comment: deps.comment } : {}),
     ledger,
     limiter,
     ...(deps.users ? { users: deps.users } : {}),
@@ -197,8 +200,31 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
     spaFallback,
   })
 
-  // catch-all：新插件加载完立刻可用，不需要 removeRoute/addRoute
-  app.get('/:source/:action', dispatch)
+  // 单一网关 catch-all：动态服务路由快照 → 源 /{source}/{action} → 面板回退/404。
+  // 静态路由（控制面/面板资源）由 find-my-way 的优先级先接住，不需要运行期 addRoute。
+  const gateway = createGatewayHandler({
+    config: deps.config,
+    logger: deps.logger,
+    upstream: deps.upstream,
+    host: deps.host,
+    settings: deps.settings,
+    dataSources: deps.dataSources,
+    limiter,
+    ...(deps.quota ? { quota: deps.quota } : {}),
+    ...(deps.quotaExtra ? { quotaExtra: deps.quotaExtra } : {}),
+    ...(deps.callLogs ? { callLogs: deps.callLogs } : {}),
+    ...(deps.sessions ? { sessions: deps.sessions } : {}),
+    ...(deps.apiKeys ? { apiKeys: deps.apiKeys } : {}),
+    ...(deps.users ? { users: deps.users } : {}),
+    ...(deps.blockedIPs ? { blockedIPs: deps.blockedIPs } : {}),
+    sourceDispatch: dispatch,
+    spaFallback,
+  })
+  app.route({
+    method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'],
+    url: '/*',
+    handler: gateway,
+  })
 
   app.setNotFoundHandler((_req, reply) => {
     reply.code(404).send({ code: 404, msg: 'not found' })

@@ -5,7 +5,19 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { ClientCanceled, isUpstreamError, newSubject, withholdContent } from '@loomproxy/contract'
 import type { Config, Logger, Upstream } from '@loomproxy/kernel'
 import type { Pool } from '@loomproxy/pool'
-import { Ledger, RateLimiter, accessMessage, contentKeyOf, sourceAccessVerdict } from '@loomproxy/gate'
+import {
+  Ledger,
+  RateLimiter,
+  accessMessage,
+  billableOutcome,
+  contentKeyOf,
+  gateAuth,
+  gateBlockedIP,
+  gateQuota,
+  gateRate,
+  limitSpecOf,
+  sourceAccessVerdict,
+} from '@loomproxy/gate'
 import {
   createFetchFacade,
   observeCall,
@@ -27,6 +39,7 @@ import { resolveIdentity } from './auth.ts'
 import { trackCall } from './calls.ts'
 import { buildParams, declaredParams, missingRequired } from './params.ts'
 import { scrubInBandMsg } from './scrub.ts'
+import { resolveEffectivePolicy, type PolicyDeps } from './policy.ts'
 import type { ActionName } from '@loomproxy/contract'
 
 export type DispatchDeps = {
@@ -89,7 +102,14 @@ class DedupeWindow {
 const dedupeWindow = new DedupeWindow()
 
 export function createDispatcher(deps: DispatchDeps) {
-
+  const policyDeps: PolicyDeps = {
+    config: deps.config,
+    host: deps.host,
+    settings: deps.settings,
+    ...(deps.quota ? { quota: deps.quota } : {}),
+    ...(deps.quotaExtra ? { quotaExtra: deps.quotaExtra } : {}),
+    dataSources: deps.dataSources as unknown as PolicyDeps['dataSources'],
+  }
 
   return async function dispatch(req: FastifyRequest, reply: FastifyReply): Promise<void> {
     const { source, action } = req.params as { source: string; action: string }
@@ -110,8 +130,9 @@ export function createDispatcher(deps: DispatchDeps) {
     }
     const { entry, handler } = resolved
     // 黑名单在数据面入口就拦（登录/注册那边同一张表，见 routes-auth）
-    if (deps.blockedIPs?.isBlocked(req.ip)) {
-      reply.code(403).send({ code: deps.config.errorCode, msg: '你的 IP 已被拉黑，请联系管理员' })
+    const blocked = gateBlockedIP(deps.blockedIPs?.isBlocked(req.ip) ?? false)
+    if (!blocked.ok) {
+      reply.code(blocked.status).send({ code: deps.config.errorCode, msg: blocked.msg })
       return
     }
     const identity = await resolveIdentity(req, deps.config, {
@@ -180,11 +201,21 @@ export function createDispatcher(deps: DispatchDeps) {
       (w) => w !== '' && (pathOnly === w || pathOnly.startsWith(`${w}/`)),
     )
     const hasCredential = identity.userId !== undefined || identity.envKey === true
-    if (deps.config.authEnabled && !hasCredential && !whitelisted) {
-      reply.code(401).send({
-        code: deps.config.errorCode,
-        msg: '缺少鉴权凭证（Authorization Bearer / Cookie / X-API-Key / api_key）',
-      })
+    const opId = `source.${source}.${action}`
+    const policy = resolveEffectivePolicy(policyDeps, opId)
+    const auth = gateAuth({
+      // 管理面显式改了该操作的鉴权模式时按 canonical 规则生效；否则保留旧源兼容口径
+      profile: policy?.auth.origin === 'operation' ? 'canonical' : 'legacy-source',
+      authMode: policy?.auth.mode ?? (deps.config.authEnabled ? 'credential' : 'none'),
+      authEnabled: deps.config.authEnabled,
+      whitelisted,
+      hasCredential,
+      ...(identity.userId !== undefined ? { userId: identity.userId } : {}),
+      envKey: identity.envKey,
+      roles: identity.roles,
+    })
+    if (!auth.ok) {
+      reply.code(auth.status).send({ code: deps.config.errorCode, msg: auth.msg })
       return
     }
 
@@ -214,15 +245,18 @@ export function createDispatcher(deps: DispatchDeps) {
       const quota = deps.quota
       const costRow = quota?.costOf(source, action)
       const cost = costRow && costRow.status === 1 ? costRow.cost : 0
+      const opDisabled = costRow ? costRow.status !== 1 : false
+      if (opDisabled) {
+        reply.code(503).send({ code: deps.config.errorCode, msg: '接口已禁用' })
+        return
+      }
       const since = user && quota ? quota.startOfWindow(user.id, deps.config.tzOffsetHours) : ''
       if (user && quota && cost > 0) {
         const limit = quota.effectiveLimit(user.id, user.plan_id, source)
         const used = quota.usedSince(user.id, source, since)
-        if (limit >= 0 && used + cost > limit) {
-          reply.code(429).send({
-            code: deps.config.errorCode,
-            msg: `今日 ${source} 额度已用完（${used}/${limit}），请明日再来或联系管理员调整套餐`,
-          })
+        const q = gateQuota({ profile: 'legacy-source', cost, limit, used, resourceLabel: source })
+        if (!q.ok) {
+          reply.code(q.status).send({ code: deps.config.errorCode, msg: q.msg })
           return
         }
       }
@@ -232,17 +266,17 @@ export function createDispatcher(deps: DispatchDeps) {
       // · 规则为空 = 不限（limit_count/interval 都为 0）→ 两个维度都直接放行；
       // · IP 与用户用**同一个 spec**（不是各自硬编码），限流口径是窗口计数，不是匀速回填。
       const spec = deps.quotaExtra?.rateSpecFor(user?.plan_id ?? null, source, action) ?? {}
-      const limitSpec: { count: number; windowMs: number } | { intervalMs: number } | undefined =
-        spec.count !== undefined && spec.windowMs !== undefined
-          ? { count: spec.count, windowMs: spec.windowMs }
-          : spec.intervalMs !== undefined
-            ? { intervalMs: spec.intervalMs }
-            : undefined
+      const limitSpec = limitSpecOf(spec)
       if (limitSpec) {
         const userKey = identity.userId !== undefined ? `u:${identity.userId}` : 'u:anon'
-        if (!deps.limiter.allow(`ip:${req.ip}:${source}:${action}`, limitSpec) ||
-            !deps.limiter.allow(`${userKey}:${source}:${action}`, limitSpec)) {
-          reply.code(429).send({ code: deps.config.errorCode, msg: '接口请求过于频繁，请稍后重试' })
+        const rate = gateRate(
+          deps.limiter,
+          [`ip:${req.ip}:${source}:${action}`, `${userKey}:${source}:${action}`],
+          limitSpec,
+          'legacy-source',
+        )
+        if (!rate.ok) {
+          reply.code(rate.status).send({ code: deps.config.errorCode, msg: rate.msg })
           return
         }
       }
@@ -306,7 +340,7 @@ export function createDispatcher(deps: DispatchDeps) {
       result = scrubInBandMsg(result)
 
       // 计费入账：成功且非带内失败才扣（去重窗口挡住"客户端超时重试"重复扣费）
-      if (user && quota && cost > 0 && !subject.in_band_error) {
+      if (user && quota && billableOutcome({ success: true, inBandError: subject.in_band_error, cost })) {
         const k = `${user.id}:${source}:${action}:${contentKeyOf(action, params)}`
         if (dedupeWindow.shouldCharge(k, Date.now(), deps.config.billingDedupeSec * 1000)) {
           quota.appendUsage({ user_id: user.id, username: user.username, group_code: source, action, cost })

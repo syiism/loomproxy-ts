@@ -12,6 +12,8 @@ export type Isolation = (typeof ISOLATIONS)[number]
 
 export const pluginManifestSchema = z
   .object({
+    /** 缺省为 source（兼容既有源包 manifest）；service 走 serviceManifestSchema */
+    kind: z.literal('source').optional(),
     sdk_version: z.string().regex(/^[\^~]?\d+(\.\d+)*$/),
     /** 插件版本：多版本由开发者/发布系统外部维护，服务只认当前目录这一份 */
     version: z.string().regex(/^\d+\.\d+(\.\d+)?([-.][0-9A-Za-z.]+)*$/),

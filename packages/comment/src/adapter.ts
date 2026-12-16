@@ -1,11 +1,11 @@
 // 评论服务的宿主适配：签名与会话仍来自外部协议树，这里只做路径/环境/端口接线。
-// 协议树缺失时返回 undefined，端点走 notWired(501)，服务照常启动（AGENTS：失败不假造成功）。
+// 协议树缺失时返回 undefined，服务端点回 501，服务照常启动（AGENTS：失败不假造成功）。
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Config, Logger } from '@loomproxy/kernel'
 import type { SettingsReader } from '@loomproxy/source-kit'
-import type { CommentPorts, CommentSession } from '@loomproxy/comment'
+import type { CommentPorts, CommentSession } from './ports.ts'
 
 type PoolSink = { get(name: string): { report(err: unknown): void } | undefined }
 
@@ -50,7 +50,6 @@ export async function createCommentPorts(deps: CommentAdapterDeps): Promise<Comm
   } catch (e) {
     deps.logger.warn(`评论服务会话池准备失败，改用默认路径: ${e instanceof Error ? e.message : String(e)}`)
   }
-  // session.mjs 在模块求值时就读了这两个变量，必须在 import 之前设好。
   process.env['FQ_SESSION_POOL'] ??= poolPath
   process.env['FQWEB_SESSION'] ??= pinnedPath
 

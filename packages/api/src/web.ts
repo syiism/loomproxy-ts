@@ -53,6 +53,8 @@ export const PANEL_PATHS = new Set([
   '/admin/devices',
   '/admin/settings',
   '/admin/plugins',
+  '/admin/extensions',
+  '/admin/resources',
   '/admin/comments',
 ])
 
@@ -117,11 +119,8 @@ export function registerWebRoutes(app: FastifyInstance, deps: WebDeps): SpaHandl
   app.get('/panel', legacy)
   app.get('/panel/*', legacy)
 
-  // 静态资源单独一条：`/{source}/{action}` 是两段的数据面路由，`/*` 抢不过它，
-  // 但 `/assets/*` 以静态段打头，优先级高于参数路由 —— 所以资源必须有自己的前缀
+  // 静态资源单独一条；其余非静态路径统一交给网关 catch-all（它再决定服务/源/SPA/404）
   app.get('/assets/*', serve)
-  // 根：SPA（其余路径若没被更具体的路由接住，也回 index.html）
   app.get('/', serve)
-  app.get('/*', serve)
   return serve
 }

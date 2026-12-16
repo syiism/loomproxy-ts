@@ -34,10 +34,11 @@ const ALLOW = {
   'source-host': ['contract', 'kernel', 'store', 'source-kit'],
   // 评论服务：只拼上游请求并归一化，签名与会话由宿主注入；不 import 具体源包。
   comment: ['contract', 'kernel', 'source-kit'],
-  api: ['contract', 'kernel', 'store', 'source-kit', 'gate', 'source-host', 'pool', 'comment'],
+  // api 不依赖具体接口服务包（评论等由外部 service 扩展包提供，核心只认统一模型）
+  api: ['contract', 'kernel', 'store', 'source-kit', 'gate', 'source-host', 'pool'],
   // 插件（源包）只认 SDK：不许 import store/gate/api/server，也不许互相 import
   plugins: ['contract', 'kernel', 'source-kit'],
-  server: ['contract', 'kernel', 'store', 'source-kit', 'gate', 'source-host', 'pool', 'comment', 'api'],
+  server: ['contract', 'kernel', 'store', 'source-kit', 'gate', 'source-host', 'pool', 'api'],
 }
 
 function walk(dir, out = []) {

@@ -208,10 +208,11 @@ const iconMap = {
   '/admin/roles': 'shield',
   '/admin/quotas': 'credit-card',
   '/admin/datasources': 'database',
+  '/admin/resources': 'database',
   '/admin/interfaces': 'code',
-  // 源插件（热更新）：用 plug 图标——这个入口管的是"插上/拔掉一个源"
+  // 扩展包（源插件 + 服务接口包，上传 zip 热装载）
+  '/admin/extensions': 'plug',
   '/admin/plugins': 'plug',
-  '/admin/comments': 'message',
   '/admin/static-files': 'folder',
   '/admin/usage-logs': 'list',
   '/admin/redeem-codes': 'ticket',
@@ -250,11 +251,10 @@ const adminNavGroups = [
     { to: '/admin/redeem-codes', label: '卡密' },
   ] },
   { label: '数据', items: [
-    { to: '/admin/datasources', label: '数据源' },
-    { to: '/admin/interfaces', label: '接口' },
-    // 热更新入口：加源/换源/回滚都不重启进程（迁移-TS-4 §7）
-    { to: '/admin/plugins', label: '源插件' },
-    { to: '/admin/comments', label: '评论治理' },
+    { to: '/admin/resources', label: '资源' },
+    { to: '/admin/interfaces', label: '操作' },
+    // 扩展包入口：源插件与服务接口包共用上传 zip 热装载
+    { to: '/admin/extensions', label: '扩展包' },
     { to: '/admin/static-files', label: '静态文件' },
   ] },
   { label: '运维', items: [

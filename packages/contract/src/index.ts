@@ -1,6 +1,7 @@
 export * from './calls.ts'
 export * from './envelope.ts'
 export * from './errors.ts'
+export * from './extension.ts'
 export * from './legado.ts'
 export * from './media.ts'
 export * from './params.ts'

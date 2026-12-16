@@ -22,7 +22,7 @@ import AdminDevices from './pages/admin/Devices.vue'
 import AdminRedeemCodes from './pages/admin/RedeemCodes.vue'
 import AdminInterfaces from './pages/admin/Interfaces.vue'
 import AdminPlugins from './pages/admin/Plugins.vue'
-import AdminComments from './pages/admin/Comments.vue'
+import AdminResources from './pages/admin/Resources.vue'
 import AdminStaticFiles from './pages/admin/StaticFiles.vue'
 import NotFound from './pages/NotFound.vue'
 import { session, initSession, isAdmin } from './store.js'
@@ -44,9 +44,12 @@ const routes = [
   { path: '/admin/settings', component: AdminSettings, meta: { admin: true } },
   { path: '/admin/quotas', component: AdminQuotas, meta: { admin: true } },
   { path: '/admin/datasources', component: AdminDatasources, meta: { admin: true } },
+  { path: '/admin/resources', component: AdminResources, meta: { admin: true } },
   { path: '/admin/interfaces', component: AdminInterfaces, meta: { admin: true } },
-  { path: '/admin/plugins', component: AdminPlugins, meta: { admin: true } },
-  { path: '/admin/comments', component: AdminComments, meta: { admin: true } },
+  { path: '/admin/extensions', component: AdminPlugins, meta: { admin: true } },
+  { path: '/admin/plugins', redirect: '/admin/extensions' },
+  // 评论治理不再单独成页：评论是外部 service:comment 扩展包，资源与操作统一在资源/操作页管理
+  { path: '/admin/comments', redirect: { path: '/admin/resources', query: { tab: 'service' } } },
   { path: '/admin/static-files', component: AdminStaticFiles, meta: { admin: true } },
   { path: '/admin/usage-logs', component: AdminUsageLogs, meta: { admin: true } },
   { path: '/admin/monitor', component: AdminMonitor, meta: { admin: true } },
