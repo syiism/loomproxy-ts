@@ -342,7 +342,7 @@ const load = async () => {
   error.value = ''
   try {
     const data = await adminApi.listResources(tab.value)
-    resources.value = data.resources || data.items || []
+    resources.value = data.resources || []
     if (tab.value === 'source') {
       const [cfgs, legacy, groupRes, scheds] = await Promise.all([
         adminApi.listSourceConfigs().catch(() => []),

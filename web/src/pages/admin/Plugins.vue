@@ -118,7 +118,7 @@ const load = async () => {
   loading.value = extensions.value.length === 0
   try {
     const data = await adminApi.listExtensions()
-    extensions.value = data.extensions || data.items || []
+    extensions.value = data.extensions || []
     error.value = ''
   } catch (e) {
     error.value = e.message

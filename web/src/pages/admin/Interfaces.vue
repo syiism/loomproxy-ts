@@ -57,7 +57,7 @@
     </div>
 
     <UiModal v-model:open="editOpen" title="编辑操作策略" @confirm="saveEdit" :confirm-loading="saving" confirm-text="保存">
-      <div v-if="editingOp" class="space-y-4">
+      <div v-if="editingOp" :key="editingOp.id" class="space-y-4">
         <div class="font-mono text-xs text-text-muted">{{ editingOp.id }}</div>
         <div class="flex items-center gap-2">
           <input v-model="editForm.enabled" type="checkbox" class="checkbox" id="opEnabled" />
@@ -141,7 +141,7 @@ const load = async () => {
       resource: resourceFilter.value.trim(),
       q: keyword.value.trim(),
     })
-    operations.value = data.operations || data.items || []
+    operations.value = data.operations || []
   } catch (e) {
     error.value = e.message
   } finally {
@@ -164,6 +164,7 @@ const openEdit = (op) => {
 
 const saveEdit = async () => {
   if (!editingOp.value) return
+  const opId = editingOp.value.id
   saving.value = true
   try {
     const payload = {
@@ -172,7 +173,7 @@ const saveEdit = async () => {
       rate: { count: Number(editForm.value.limit_count) || 0, window_sec: Number(editForm.value.window_sec) || 60 },
     }
     if (editForm.value.auth_mode) payload.auth_mode = editForm.value.auth_mode
-    await adminApi.updateOperation(editingOp.value.id, payload)
+    await adminApi.updateOperation(opId, payload)
     toast('操作策略已保存', 'success')
     editOpen.value = false
     await load()

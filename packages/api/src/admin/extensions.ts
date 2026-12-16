@@ -183,9 +183,7 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
     if (qs.kind === 'source' || qs.kind === 'service') items = items.filter((e) => e['kind'] === qs.kind)
     return ok({
       extensions: items,
-      items,
-      sources: items.filter((e) => e['kind'] === 'source'),
-      services: items.filter((e) => e['kind'] === 'service'),
+      total: items.length,
     })
   })
 
@@ -387,10 +385,7 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
     const resources = listResourceViews(policyDepsOf(deps), qs.kind)
     return ok({
       resources,
-      items: resources,
       total: resources.length,
-      sources: resources.filter((r) => r['kind'] === 'source'),
-      services: resources.filter((r) => r['kind'] === 'service'),
     })
   })
 
@@ -550,7 +545,7 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
       ...(qs.resource ? { resource: qs.resource } : {}),
       ...(qs.q || qs.keyword ? { q: qs.q ?? qs.keyword } : {}),
     })
-    return ok({ operations, items: operations, total: operations.length })
+    return ok({ operations, total: operations.length })
   })
 
   app.get('/admin/operations/:id', async (req, reply) => {

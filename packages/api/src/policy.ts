@@ -213,7 +213,8 @@ function ensureCostRow(
   }
   // 首次为该操作建策略行时，把当前生效的默认档快照下来（如评论旧默认 30 次/分），
   // 之后该操作独立演化，不再被别的操作或全局兼容设置串改。
-  const row = { cost: current?.cost.value ?? 0, status: current?.enabled === false ? 0 : 1, interval: 0, limit_count: 0, window_sec: 60 }
+  // 新策略行的启停只由操作自身配置决定，不继承资源/扩展当前未就绪导致的 enabled=false
+  const row = { cost: current?.cost.value ?? 0, status: 1, interval: 0, limit_count: 0, window_sec: 60 }
   if (current?.rate.mode === 'window') {
     row.limit_count = current.rate.count
     row.window_sec = Math.max(1, Math.round(current.rate.window_ms / 1000))
