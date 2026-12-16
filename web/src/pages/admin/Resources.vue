@@ -48,8 +48,10 @@
               </td>
               <td class="font-mono text-xs">{{ r.resource }}</td>
               <td>
-                <UiTag :tone="r.enabled ? 'green' : 'gray'" :label="r.enabled ? '启用' : '禁用'" />
-                <UiTag v-if="r.kind === 'service' && r.state" class="ml-1" :tone="r.state === 'active' ? 'green' : 'gray'" :label="r.state" />
+                <UiTag
+                  :tone="statusTone(r)"
+                  :label="statusLabel(r)"
+                />
               </td>
               <td v-if="tab === 'source'">
                 <select class="input input-sm w-32 text-xs" :value="groupOf(r)" @change="changeGroup(r, $event.target.value)">
@@ -311,6 +313,27 @@ const scheduleStateLabel = (s) => {
   if (s.applied === 1) return '生效中'
   if (s.status === 0) return s.mode === 'once' ? '已结束' : '已停用'
   return s.in_window ? '窗口内' : '待生效'
+}
+
+// 服务资源只显示一个综合状态：扩展生命周期优先于开关位，避免同时出现「启用 + active」
+const statusLabel = (r) => {
+  if (r.kind === 'service') {
+    if (r.state === 'disabled') return '已禁用'
+    if (r.state === 'failed') return '加载失败'
+    if (r.state === 'unready') return '未就绪'
+    if (r.state === 'active') return r.enabled ? '生效中' : '已禁用'
+    return r.enabled ? '生效中' : '已禁用'
+  }
+  return r.enabled ? '启用' : '禁用'
+}
+const statusTone = (r) => {
+  if (r.kind === 'service') {
+    if (r.state === 'failed') return 'red'
+    if (r.state === 'unready') return 'blue'
+    if (r.state === 'active' && r.enabled) return 'green'
+    return 'gray'
+  }
+  return r.enabled ? 'green' : 'gray'
 }
 const scheduleTone = (s) => (s.applied === 1 ? 'green' : (s.status === 1 && s.in_window ? 'blue' : 'gray'))
 
