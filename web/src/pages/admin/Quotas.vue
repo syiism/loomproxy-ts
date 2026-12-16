@@ -33,8 +33,8 @@
           </div>
           <div v-else class="text-center py-3 text-text-muted text-sm">无限制项</div>
           <div class="flex items-center justify-between text-sm text-text-muted mt-4 pt-3 border-t border-border">
-            <span>授权数据源</span>
-            <span class="font-mono text-xs">{{ sourceLimitCount(p) }} 个</span>
+            <span>授权资源</span>
+            <span class="font-mono text-xs">{{ sourceLimitCount(p) }} 源 / {{ serviceLimitCount(p) }} 服务</span>
           </div>
         </div>
 
@@ -85,8 +85,8 @@
 
     <!-- 限制项管理 -->
     <UiModal :open="!!limitsPlan" :title="'限制项 — ' + (limitsPlan && limitsPlan.name)" wide @close="limitsPlan = null" @confirm="limitsPlan = null">
-      <p class="text-xs text-text-muted mb-3">这里改的是<b>套餐轴</b>：维度为 <span class="font-mono">source</span> 的一行同时是这个源的<b>授权</b>和<b>限额</b>——
-        加一行 = 该套餐可以用这个源，删一行 = 回收它（限额填 -1 就是「能用但不限」）。
+      <p class="text-xs text-text-muted mb-3">这里改的是<b>套餐轴</b>：维度为 <span class="font-mono">source</span> / <span class="font-mono">service</span> 的一行同时是资源的<b>授权</b>和<b>限额</b>——
+        加一行 = 该套餐可以用这个资源，删一行 = 回收它（限额填 -1 就是「能用但不限」）。
         单个用户在其之上的增减（追加语义，优先级最高）在
         <router-link to="/admin/users" class="text-text hover:underline">用户页的「额度」</router-link> 里改。</p>
       <div v-if="limitsPlan">
@@ -160,16 +160,35 @@
           </button>
         </form>
 
+        <div class="font-mono text-xs uppercase tracking-wider text-text-muted mb-3">授权服务资源（批量）</div>
+        <p class="text-xs text-text-muted mb-3">服务资源（如评论服务）按 <span class="font-mono">service / 服务标识</span> 授权并按日限额；已授权的服务不在此列表。</p>
+        <div v-if="grantableServices.length" class="border border-border rounded-lg max-h-56 overflow-y-auto mb-3 divide-y divide-border">
+          <label v-for="svc in grantableServices" :key="svc.id" class="flex items-center gap-3 px-3 py-2 hover:bg-surface/40 cursor-pointer text-sm">
+            <input type="checkbox" :value="svc.id" v-model="bulkServiceSelected" class="accent-brand">
+            <span class="font-mono text-xs">service / {{ svc.id }}</span>
+            <span class="text-text-muted text-xs">{{ svc.display || svc.display_name || svc.name || svc.id }}</span>
+          </label>
+        </div>
+        <div v-else class="text-center py-4 text-text-muted text-sm border border-dashed border-border rounded-lg mb-3">全部服务资源都已授权，去上表改限额即可</div>
+        <form @submit.prevent="bulkGrantServicesNow" class="flex items-end gap-3 mb-6">
+          <UiField label="统一限额" label-hint="按日；-1 表示不限" class="flex-1">
+            <input v-model.number="bulkServiceLimit" type="number" class="input font-mono" required>
+          </UiField>
+          <button type="submit" class="btn-primary" :disabled="submitting || bulkServiceSelected.length === 0">
+            批量授权服务（{{ bulkServiceSelected.length }}）
+          </button>
+        </form>
+
         <!-- 从套餐复制 -->
         <div class="font-mono text-xs uppercase tracking-wider text-text-muted mb-3">从现有套餐复制</div>
         <form @submit.prevent="cloneFromPlan" class="flex items-end gap-3 mb-6">
-          <UiField label="源套餐" hint="复制它的全部数据源授权（保留各自限额）" class="flex-1">
+          <UiField label="源套餐" hint="复制它的全部源与服务授权（保留各自限额）" class="flex-1">
             <select v-model.number="cloneFromID" class="input" required>
               <option :value="0" disabled>选择套餐</option>
               <option v-for="p in otherPlans" :key="p.id" :value="p.id">{{ p.name }}（{{ p.code }}）</option>
             </select>
           </UiField>
-          <button type="submit" class="btn-primary" :disabled="submitting || cloneFromID === 0">复制源</button>
+          <button type="submit" class="btn-primary" :disabled="submitting || cloneFromID === 0">复制资源</button>
         </form>
 
         <!-- 全局限制项（api 等，非数据源维度） -->
@@ -193,6 +212,11 @@
           这一行就是套餐 <span class="font-medium text-text">{{ limitsPlan && limitsPlan.name }}</span> 对
           <span class="font-mono text-text">{{ deleteLimitTarget && deleteLimitTarget.target }}</span> 的<b>授权</b>——
           删除等于<b>回收该数据源</b>，其用户会立刻拿到 403。只想改成不限额请把限额填 <span class="font-mono text-text">-1</span>，别删行。确定继续？
+        </template>
+        <template v-else-if="deleteLimitTarget && deleteLimitTarget.scope === 'service'">
+          这一行是套餐 <span class="font-medium text-text">{{ limitsPlan && limitsPlan.name }}</span> 对服务
+          <span class="font-mono text-text">{{ deleteLimitTarget && deleteLimitTarget.target }}</span> 的授权/限额行。
+          删除后该套餐将不再拥有这条服务限额（回落到平台默认不限）。确定继续？
         </template>
         <template v-else>
           删除 <span class="font-mono text-text">{{ deleteLimitTarget && deleteLimitTarget.scope }} / {{ deleteLimitTarget && deleteLimitTarget.target }}</span> 这条限额？确定继续？
@@ -229,8 +253,11 @@ const editingLimit = ref(null)
 const limitEditForm = ref({ limit: 0 })
 const deleteLimitTarget = ref(null)
 const allDataSources = ref([])
+const allServices = ref([])
 const bulkSelected = ref([])
 const bulkLimit = ref(-1)
+const bulkServiceSelected = ref([])
+const bulkServiceLimit = ref(-1)
 const cloneFromID = ref(0)
 const globalForm = ref({ target: '', limit: -1 })
 
@@ -244,7 +271,13 @@ const targetHint = computed(() =>
     ? `未授权的 ${grantableSources.value.length} 个源；已授权的请在上表「编辑」改限额`
     : '全部数据源都已授权，去上表改限额即可')
 
+const grantableServices = computed(() => {
+  const taken = new Set(limits.value.filter(l => l.scope === 'service').map(l => l.target))
+  return allServices.value.filter(svc => !taken.has(svc.id))
+})
+
 const sourceLimitCount = (p) => (p.limits || []).filter(l => l.scope === 'source').length
+const serviceLimitCount = (p) => (p.limits || []).filter(l => l.scope === 'service').length
 
 // 未授权源按分类分组，供批量勾选清单与分类速选
 const groupedGrantable = computed(() => {
@@ -339,12 +372,22 @@ const openLimits = async (p) => {
   deleteLimitTarget.value = null
   bulkSelected.value = []
   bulkLimit.value = -1
+  bulkServiceSelected.value = []
+  bulkServiceLimit.value = -1
   cloneFromID.value = 0
   globalForm.value = { target: '', limit: -1 }
   await loadLimits()
   if (!allDataSources.value.length) {
     try { allDataSources.value = (await adminApi.listDataSources()) || [] } catch (e) { toast(e.message, 'error') }
   }
+  try {
+    const res = await adminApi.listResources('service')
+    allServices.value = (res.resources || []).map(r => ({
+      ...r,
+      id: r.resource_id || r.id,
+      display: r.display_name || r.display || r.resource_id,
+    }))
+  } catch (e) { toast(e.message, 'error') }
 }
 
 const loadLimits = async () => {
@@ -401,13 +444,26 @@ const bulkGrant = async () => {
   } catch (e) { toast(e.message, 'error') } finally { submitting.value = false }
 }
 
-// 从另一个套餐复制数据源授权（保留各自限额）
+// 批量授权服务资源：一次把勾选的服务加入本套餐（scope=service）
+const bulkGrantServicesNow = async () => {
+  if (submitting.value || bulkServiceSelected.value.length === 0) return
+  submitting.value = true
+  try {
+    const res = await adminApi.bulkGrantServices(limitsPlan.value.id, { services: bulkServiceSelected.value, limit: bulkServiceLimit.value })
+    toast(`已授权 ${res.created} 个服务${res.skipped ? `，跳过已授权 ${res.skipped} 个` : ''}`, 'success')
+    bulkServiceSelected.value = []
+    await loadLimits()
+    load()
+  } catch (e) { toast(e.message, 'error') } finally { submitting.value = false }
+}
+
+// 从另一个套餐复制数据源与服务授权（保留各自限额）
 const cloneFromPlan = async () => {
   if (submitting.value || cloneFromID.value === 0) return
   submitting.value = true
   try {
     const res = await adminApi.cloneSources(limitsPlan.value.id, { from_plan_id: cloneFromID.value })
-    toast(`已复制 ${res.created} 个源${res.skipped ? `，跳过已存在 ${res.skipped} 个` : ''}`, 'success')
+    toast(`已复制 ${res.created} 个资源${res.skipped ? `，跳过已存在 ${res.skipped} 个` : ''}`, 'success')
     cloneFromID.value = 0
     await loadLimits()
     load()

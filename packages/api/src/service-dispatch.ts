@@ -212,7 +212,8 @@ export function createGatewayHandler(deps: ServiceGatewayDeps) {
         const group = `service:${service.id}`
         if (user && deps.quota && cost > 0) {
           const since = deps.quota.startOfWindow(user.id, deps.config.tzOffsetHours)
-          const limit = deps.quota.effectiveLimit(user.id, user.plan_id, group)
+          // 服务限额按 scope=service、target=服务 id 查套餐授权/覆盖；用量仍按成本组 service:<id> 汇总
+          const limit = deps.quota.effectiveLimitScope(user.id, user.plan_id, 'service', service.id)
           const used = deps.quota.usedSince(user.id, group, since)
           const q = gateQuota({ profile, cost, limit, used, resourceLabel: group })
           if (!q.ok) {

@@ -43,6 +43,25 @@ export class DbQuota {
     return this.db.all<LimitRow>("SELECT * FROM quota_limits WHERE plan_id = ? AND scope = 'source' ORDER BY target", planId)
   }
 
+  /** 按维度取套餐授权行（source / service / 其它） */
+  grantedByScope(planId: number, scope: string): LimitRow[] {
+    return this.db.all<LimitRow>('SELECT * FROM quota_limits WHERE plan_id = ? AND scope = ? ORDER BY target', planId, scope)
+  }
+
+  grantedServices(planId: number): LimitRow[] {
+    return this.grantedByScope(planId, 'service')
+  }
+
+  /** 复制套餐的资源授权（源 + 服务一起复制，保留各自限额） */
+  cloneResources(toPlanId: number, fromPlanId: number): number {
+    const rows = this.db.all<LimitRow>(
+      "SELECT * FROM quota_limits WHERE plan_id = ? AND scope IN ('source', 'service') ORDER BY id",
+      fromPlanId,
+    )
+    for (const r of rows) this.grant(toPlanId, r.scope, r.target, r.limit)
+    return rows.length
+  }
+
   /**
    * 默认成本行（**只有正文 content 计 1 单位，其余动作 0**）：缺这一行 = 该接口不计费。
    * 为什么给免费动作也建行：面板「接口」页是按行编辑的（`PUT /admin/quota-costs/:id`），
@@ -112,18 +131,26 @@ export class DbQuota {
 
   /** 原始覆盖增量（没有行 = 0）；判定用 effectiveLimit，转移写库用这个 */
   overrideRaw(userId: number, source: string): number {
+    return this.overrideRawScope(userId, 'source', source)
+  }
+
+  overrideRawScope(userId: number, scope: string, target: string): number {
     return this.db.get<{ lim: number }>(
       'SELECT "limit" AS lim FROM user_quota_overrides WHERE user_id = ? AND scope = ? AND target IN (?, \'*\') LIMIT 1',
-      userId, 'source', source,
+      userId, scope, target,
     )?.lim ?? 0
   }
 
   /** 套餐源限额；没有行 = -1（不限/未授权，访问轴另有判定） */
   baseLimitOf(planId: number | null, source: string): number {
+    return this.baseLimitOfScope(planId, 'source', source)
+  }
+
+  baseLimitOfScope(planId: number | null, scope: string, target: string): number {
     if (planId === null) return -1
     const row = this.db.get<{ lim: number }>(
       'SELECT "limit" AS lim FROM quota_limits WHERE plan_id = ? AND scope = ? AND target IN (?, \'*\') LIMIT 1',
-      planId, 'source', source,
+      planId, scope, target,
     )
     return row ? row.lim : -1
   }
@@ -137,19 +164,27 @@ export class DbQuota {
    * 行存在 = 能用；额度 -1 = 不限。混用会让"授权了但额度填 -1"的源从看板上消失。
    */
   hasGrant(planId: number | null, source: string): boolean {
+    return this.hasGrantScope(planId, 'source', source)
+  }
+
+  hasGrantScope(planId: number | null, scope: string, target: string): boolean {
     if (planId === null) return false
     return (this.db.get<{ n: number }>(
       'SELECT COUNT(*) AS n FROM quota_limits WHERE plan_id = ? AND scope = ? AND target IN (?, \'*\')',
-      planId, 'source', source,
+      planId, scope, target,
     )?.n ?? 0) > 0
   }
 
   /** 生效额度：覆盖优先，其次套餐；-1 = 不限（plan 里没有这一行时也回 -1） */
   /** 有效日额度 = clamp(套餐限额 + 覆盖增量)；套餐不限（-1）时覆盖不生效（Go EffectiveSourceLimit 同口径） */
   effectiveLimit(userId: number, planId: number | null, source: string): number {
-    const base = this.baseLimitOf(planId, source)
+    return this.effectiveLimitScope(userId, planId, 'source', source)
+  }
+
+  effectiveLimitScope(userId: number, planId: number | null, scope: string, target: string): number {
+    const base = this.baseLimitOfScope(planId, scope, target)
     if (base < 0) return -1
-    return Math.max(0, base + this.overrideRaw(userId, source))
+    return Math.max(0, base + this.overrideRawScope(userId, scope, target))
   }
 
 

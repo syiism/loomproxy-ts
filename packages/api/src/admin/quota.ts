@@ -26,7 +26,8 @@ export function registerQuotaRoutes(app: FastifyInstance, deps: AdminContext): v
         .filter((l) => l.scope === 'source')
         .map((l) => idByName.get(l.target))
         .filter((v): v is number => typeof v === 'number')
-      return { ...p, limits, data_source_ids: ids }
+      const serviceNames = limits.filter((l) => l.scope === 'service').map((l) => l.target)
+      return { ...p, limits, data_source_ids: ids, service_names: serviceNames }
     })
     return ok(plans)
   })
@@ -65,6 +66,13 @@ export function registerQuotaRoutes(app: FastifyInstance, deps: AdminContext): v
     if (!q) return unavailable(reply, '额度存储未接')
     const { id } = req.params as { id: string }
     return ok(q.grantedSources(Number(id)))
+  })
+  app.get('/admin/quotas/plans/:id/services', async (req, reply) => {
+    if (!(await guard(req, reply))) return
+    const q = stores.quota
+    if (!q) return unavailable(reply, '额度存储未接')
+    const { id } = req.params as { id: string }
+    return ok(q.grantedServices(Number(id)))
   })
   app.post('/admin/quotas/limits', async (req, reply) => {
     if (!(await guard(req, reply))) return
@@ -129,6 +137,44 @@ export function registerQuotaRoutes(app: FastifyInstance, deps: AdminContext): v
   app.post('/admin/quotas/plans/:id/sources', grantMany)
   app.post('/admin/quotas/plans/:id/data-sources', grantMany)
   app.post('/admin/quotas/plans/:id/data-sources/batch', grantMany)
+
+  // 服务资源授权（scope=service，target=服务 id）：与源一样按行授权并限额
+  const grantServices = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!(await guard(req, reply))) return
+    const q = stores.quota
+    if (!q) return unavailable(reply, '额度存储未接')
+    const { id } = req.params as { id: string }
+    const b = (req.body ?? {}) as { service_names?: string[]; services?: string[]; limit?: number }
+    const planId = Number(id)
+    if (!Number.isInteger(planId) || !stores.plans?.list().some((p) => p.id === planId)) {
+      reply.code(404).send(fail(config.errorCode, '套餐不存在'))
+      return
+    }
+    const names = [...new Set([...(b.service_names ?? []), ...(b.services ?? [])])]
+    const known = new Set<string>([
+      ...(deps.host?.serviceInfo().map((s) => s.id) ?? []),
+      ...names.filter((n) => deps.host?.getService(n) !== undefined),
+    ])
+    const unknown = names.filter((n) => !known.has(n))
+    if (unknown.length > 0) {
+      reply.code(400).send(fail(config.errorCode, `服务不存在：${unknown.join(',')}`))
+      return
+    }
+    const existing = new Set(q.grantedServices(planId).map((l) => l.target))
+    let created = 0
+    let skipped = 0
+    for (const n of names) {
+      if (existing.has(n)) {
+        skipped++
+        continue
+      }
+      q.grant(planId, 'service', n, b.limit ?? 0)
+      created++
+    }
+    return ok({ created, skipped })
+  }
+  app.post('/admin/quotas/plans/:id/services', grantServices)
+  app.post('/admin/quotas/plans/:id/services/batch', grantServices)
   app.post('/admin/quotas/plans/:id/clone-sources', async (req, reply) => {
     if (!(await guard(req, reply))) return
     const q = stores.quota
@@ -140,7 +186,7 @@ export function registerQuotaRoutes(app: FastifyInstance, deps: AdminContext): v
       reply.code(400).send(fail(config.errorCode, '缺少来源套餐 from_plan_id'))
       return
     }
-    const created = q.cloneSources(Number(id), from)
+    const created = q.cloneResources(Number(id), from)
     return ok({ created, skipped: 0 })
   })
   app.delete('/admin/quotas/plans/:id/data-sources/:ds_id', async (req, reply) => {
