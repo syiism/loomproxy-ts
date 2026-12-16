@@ -108,6 +108,8 @@ export function resolveEffectivePolicy(deps: PolicyDeps, opId: string): Effectiv
       rate = { mode: 'interval', count: 0, window_ms: 0, interval_ms: spec.intervalMs, origin: rowRate ? 'operation' : 'platform' }
     } else if (rowRate) {
       rate = { ...rowRate, origin: 'operation' }
+    } else if (row) {
+      rate = { mode: 'none', count: 0, window_ms: 0, interval_ms: 0, origin: 'operation' }
     }
     return {
       operation_id: opId,
@@ -159,6 +161,9 @@ export function resolveEffectivePolicy(deps: PolicyDeps, opId: string): Effectiv
   let rate: EffectiveOperationPolicy['rate']
   if (rowRate) {
     rate = { ...rowRate, origin: 'operation' }
+  } else if (row) {
+    // 该操作已有独立策略行且次数/间隔均为 0 → 明确为不限（不能被全局兼容设置重新套上限）
+    rate = { mode: 'none', count: 0, window_ms: 0, interval_ms: 0, origin: 'operation' }
   } else if (legacy) {
     const perMin = Math.max(1, deps.settings ? deps.settings.getInt('fq_comment_rate_per_min', 30) : 30)
     rate = { mode: 'window', count: perMin, window_ms: 60_000, interval_ms: 0, origin: 'legacy-comment' }
@@ -188,7 +193,12 @@ export function resolveEffectivePolicy(deps: PolicyDeps, opId: string): Effectiv
   }
 }
 
-function ensureCostRow(deps: PolicyDeps, group: string, iface: string): { cost: number; status: number; interval: number; limit_count: number; window_sec: number } {
+function ensureCostRow(
+  deps: PolicyDeps,
+  group: string,
+  iface: string,
+  current?: EffectiveOperationPolicy,
+): { cost: number; status: number; interval: number; limit_count: number; window_sec: number } {
   const quota = deps.quota
   if (!quota) throw new Error('额度存储未接')
   const cur = quota.costOf(group, iface)
@@ -201,7 +211,15 @@ function ensureCostRow(deps: PolicyDeps, group: string, iface: string): { cost: 
       window_sec: cur.window_sec,
     }
   }
-  const row = { cost: 0, status: 1, interval: 0, limit_count: 0, window_sec: 60 }
+  // 首次为该操作建策略行时，把当前生效的默认档快照下来（如评论旧默认 30 次/分），
+  // 之后该操作独立演化，不再被别的操作或全局兼容设置串改。
+  const row = { cost: current?.cost.value ?? 0, status: current?.enabled === false ? 0 : 1, interval: 0, limit_count: 0, window_sec: 60 }
+  if (current?.rate.mode === 'window') {
+    row.limit_count = current.rate.count
+    row.window_sec = Math.max(1, Math.round(current.rate.window_ms / 1000))
+  } else if (current?.rate.mode === 'interval') {
+    row.interval = Math.max(1, Math.round(current.rate.interval_ms / 1000))
+  }
   quota.upsertCost({ group_code: group, interface: iface, ...row })
   return row
 }
@@ -244,7 +262,7 @@ export function updateOperationPolicy(deps: PolicyDeps, opId: string, patch: Ope
     deps.settings.set(`operation_auth:${opId}`, authRaw)
   }
 
-  const row = ensureCostRow(deps, group, action)
+  const row = ensureCostRow(deps, group, action, current)
   let changed = Boolean(patch.enabled !== undefined || patch.cost !== undefined || patch.status !== undefined || patch.interval !== undefined || patch.limit_count !== undefined || patch.window_sec !== undefined || patch.rate !== undefined)
   if (patch.enabled !== undefined) row.status = patch.enabled ? 1 : 0
   if (patch.status !== undefined) row.status = patch.status === 0 ? 0 : 1
@@ -259,14 +277,15 @@ export function updateOperationPolicy(deps: PolicyDeps, opId: string, patch: Ope
   if (count !== undefined) row.limit_count = Math.max(0, Math.trunc(count))
   if (windowSec !== undefined) row.window_sec = Math.max(1, Math.trunc(windowSec))
   if (interval !== undefined) row.interval = Math.max(0, Math.trunc(interval))
+  // 面板按窗口次数改限流时（包括设 0=不限），要把旧的固定间隔档一起清掉，否则 0 仍会落回旧间隔
+  if (
+    (ratePatch && ratePatch.count !== undefined && ratePatch.interval === undefined && ratePatch.interval_ms === undefined) ||
+    (patch.limit_count !== undefined && patch.interval === undefined)
+  ) {
+    row.interval = 0
+  }
   if (changed) {
-    // 让套餐也走同一份限流：全局行被改成 0 时清掉旧行值
     deps.quota.upsertCost({ group_code: group, interface: action, ...row })
-    // 评论服务把限流同步投影回旧设置，兼容旧面板读写
-    if (kind === 'service' && resourceId === 'comment' && ratePatch !== undefined) {
-      ensureSetting(deps.settings, 'fq_comment_rate_per_min', 'number', '30')
-      deps.settings.set('fq_comment_rate_per_min', String(Math.max(1, row.limit_count || 30)))
-    }
   }
   return resolveEffectivePolicy(deps, opId) as EffectiveOperationPolicy
 }
