@@ -46,7 +46,7 @@
                 <span class="text-sm">
                   已放行 <span class="font-mono">{{ sourceList(f.key).length }}</span> 个源<span v-if="sourceList(f.key).length" class="text-text-muted">：{{ sourceNames(sourceList(f.key)) }}</span>
                 </span>
-                <button type="button" class="btn-ghost btn-sm" @click="$router.push('/admin/datasources')">到「数据源管理」逐源开关</button>
+                <button type="button" class="btn-ghost btn-sm" @click="$router.push('/admin/resources')">到「资源管理」逐源开关</button>
               </div>
               <div v-else-if="f.widget === 'secret'" class="min-w-0">
                 <textarea

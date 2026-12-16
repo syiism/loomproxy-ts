@@ -207,7 +207,6 @@ const iconMap = {
   '/admin/users': 'users',
   '/admin/roles': 'shield',
   '/admin/quotas': 'credit-card',
-  '/admin/datasources': 'database',
   '/admin/resources': 'database',
   '/admin/interfaces': 'code',
   // 扩展包（源插件 + 服务接口包，上传 zip 热装载）

@@ -13,7 +13,6 @@ import AdminUsers from './pages/admin/Users.vue'
 import AdminSettings from './pages/admin/Settings.vue'
 import AdminQuotas from './pages/admin/Quotas.vue'
 import AdminRoles from './pages/admin/Roles.vue'
-import AdminDatasources from './pages/admin/Datasources.vue'
 import AdminUsageLogs from './pages/admin/UsageLogs.vue'
 import AdminMonitor from './pages/admin/Monitor.vue'
 import AdminPools from './pages/admin/Pools.vue'
@@ -43,7 +42,6 @@ const routes = [
   { path: '/admin/roles', component: AdminRoles, meta: { admin: true } },
   { path: '/admin/settings', component: AdminSettings, meta: { admin: true } },
   { path: '/admin/quotas', component: AdminQuotas, meta: { admin: true } },
-  { path: '/admin/datasources', component: AdminDatasources, meta: { admin: true } },
   { path: '/admin/resources', component: AdminResources, meta: { admin: true } },
   { path: '/admin/interfaces', component: AdminInterfaces, meta: { admin: true } },
   { path: '/admin/extensions', component: AdminPlugins, meta: { admin: true } },

@@ -44,7 +44,6 @@ export const PANEL_PATHS = new Set([
   '/admin/roles',
   '/admin/quotas',
   '/admin/redeem-codes',
-  '/admin/datasources',
   '/admin/interfaces',
   '/admin/usage-logs',
   '/admin/monitor',
