@@ -299,10 +299,6 @@ export class DbCallLogs implements CallLogStore {
     return this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM api_call_logs')?.n ?? 0
   }
 
-  clear(): void {
-    this.db.run('DELETE FROM api_call_logs')
-  }
-
   /** 接口监控：自 sinceIso 起的逐源/动作聚合（内存计数快照语义，重启后起点刷新） */
   windowStats(sinceIso: string): MonitorRow[] {
     const rows = this.db.all<Record<string, SqlValue>>(

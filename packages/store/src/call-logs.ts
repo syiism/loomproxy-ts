@@ -25,7 +25,6 @@ export interface CallLogStore {
   append(row: NewCallLog): CallLogRow
   page(q: CallLogQuery): CallLogPage
   count(): number
-  clear(): void
   /** 接口监控：自 sinceIso 起的逐源/动作聚合（对应 Go 的内存计数快照，重启后起点刷新） */
   windowStats(sinceIso: string): MonitorRow[]
   /** 内容维度榜（阅读记录）；窗口起点由调用方按时区日界算好 */
@@ -73,10 +72,6 @@ export class InMemoryCallLogs implements CallLogStore {
 
   count(): number {
     return this.rows.length
-  }
-
-  clear(): void {
-    this.rows = []
   }
 
   windowStats(sinceIso: string): MonitorRow[] {
