@@ -4,6 +4,7 @@
 import { pathToFileURL } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
 import { dirname, join, normalize, sep } from 'node:path'
 import { pluginManifestSchema, SDK_VERSION, type PluginManifest } from '@loomproxy/contract'
 import type { Config } from '@loomproxy/kernel'
@@ -103,6 +104,37 @@ const SDK_MAJOR = Number(SDK_VERSION.split('.')[0] ?? 1)
 /** 同一毫秒内两次 reload 不能撞到同一个 import URL，否则失败模块会被复用 */
 let importSeq = 0
 
+/** 入口 URL 上的换代标记：resolve hook 把它透传给同一代的相对 import，避免 lib/*.ts 命中旧模块缓存 */
+const MODULE_GEN_PARAM = 'lpgen'
+let moduleHooksInstalled = false
+
+function ensureModuleCacheHooks(): void {
+  if (moduleHooksInstalled) return
+  moduleHooksInstalled = true
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const resolved = nextResolve(specifier, context)
+      if (!context.parentURL || (!specifier.startsWith('./') && !specifier.startsWith('../'))) return resolved
+      let parent: URL
+      try {
+        parent = new URL(context.parentURL)
+      } catch {
+        return resolved
+      }
+      const gen = parent.searchParams.get(MODULE_GEN_PARAM)
+      if (!gen) return resolved
+      try {
+        const url = new URL(resolved.url)
+        if (url.protocol !== 'file:') return resolved
+        url.searchParams.set(MODULE_GEN_PARAM, gen)
+        return { ...resolved, url: url.href }
+      } catch {
+        return resolved
+      }
+    },
+  })
+}
+
 export class SourceHost {
   private readonly registry: SourceRegistry
   private readonly loaded = new Map<string, Loaded>()
@@ -130,6 +162,7 @@ export class SourceHost {
     this.deps = deps
     this.registry = deps.registry
     this.fetch = createFetchFacade(deps.upstream)
+    ensureModuleCacheHooks()
   }
 
   // ---------- 扫描与加载 ----------
@@ -188,6 +221,10 @@ export class SourceHost {
 
   kindOfDirPublic(code: string): 'source' | 'service' {
     return this.kindOfDir(join(this.deps.pluginDir, code))
+  }
+
+  private serviceConfig(): Config {
+    return this.deps.config ?? ({ pluginDir: this.deps.pluginDir, dataDir: dirname(this.deps.pluginDir) } as Config)
   }
 
   private codeDirs(): string[] {
@@ -490,13 +527,13 @@ export class SourceHost {
       return
     }
 
-    const url = `${pathToFileURL(entryPath).href}?v=${encodeURIComponent(parsed.version)}-${Date.now()}-${++importSeq}`
+    const url = `${pathToFileURL(entryPath).href}?${MODULE_GEN_PARAM}=${encodeURIComponent(parsed.version)}-${++importSeq}`
     const mod = (await import(url)) as { default?: ServiceFactory | ServiceDefinition }
     if (!mod.default) throw new Error('服务入口必须 export default (sdk) => ({ handlers })')
     const sdk = createServiceSdk({
       id,
       version: parsed.version,
-      config: this.deps.config ?? ({} as Config),
+      config: this.serviceConfig(),
       logger: this.deps.logger,
       settings: this.deps.settings,
       upstream: this.deps.upstream,
@@ -722,8 +759,9 @@ export class SourceHost {
       return
     }
 
-    // 缓存破坏导入：in-process 模型下这是"换代"的唯一手段
-    const url = `${pathToFileURL(desc.entry).href}?v=${encodeURIComponent(desc.version)}-${Date.now()}-${++importSeq}`
+    // 缓存破坏导入：入口带 lpgen，resolve hook 把它透传给同一代的相对依赖，
+    // 重传后的 lib/*.ts 不会继续命中旧模块（只换入口 ?v= 挡不住 ESM 按路径缓存内部依赖）
+    const url = `${pathToFileURL(desc.entry).href}?${MODULE_GEN_PARAM}=${encodeURIComponent(desc.version)}-${++importSeq}`
     const mod = (await import(url)) as { default?: PluginFactory }
     if (typeof mod.default !== 'function') {
       throw new Error('插件入口必须 export default (sdk) => ({ handlers })（SDK 2）')

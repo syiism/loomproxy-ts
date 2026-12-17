@@ -23,7 +23,7 @@
 
 | | A. 进程内 ESM 动态加载（默认） | B. 每插件 `worker_threads`（可选） |
 |---|---|---|
-| 代码卸载 | **不能**（`import()` 进模块缓存后无法回收）→ 用 `?v=<version>` 缓存破坏导入新代，老代留在内存 | `worker.terminate()` 真卸载 |
+| 代码卸载 | **不能**（`import()` 进模块缓存后无法回收）→ 入口带 `?lpgen=` 换代标记，并通过 `module.registerHooks` 的 resolve hook 透传给同代相对 import（只换入口 query 挡不住 `lib/*.ts` 按路径命中旧缓存）；老代留在内存 | `worker.terminate()` 真卸载 |
 | 切换成本 | 毫秒级（一次 `import()`） | 十毫秒级（起线程 + 预热） |
 | CPU 重活（解密/大 JSON/cheerio） | **卡主线程**（全站 P99 抖） | 天然隔离 |
 | 崩溃/死循环 | 拖垮整个进程 | 只死一个 worker，可超时终止 |

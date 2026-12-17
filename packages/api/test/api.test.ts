@@ -1103,6 +1103,39 @@ test('上传插件包（zip）：包根或 <源码>/<版本>/ 前缀都能装；
   }
 })
 
+test('上传服务包：首次上传立即可路由；重传修改 lib/*.ts 立即生效（ESM 依赖不能命中旧缓存）', async () => {
+  const { app, root } = await makeApp()
+  try {
+    const H = { authorization: `Bearer ${adminToken()}` }
+    const manifest = (version: string) => JSON.stringify({
+      kind: 'service', id: 'mini', display: 'mini', sdk_version: '^2', version,
+      entry: './index.mjs',
+      operations: [{ id: 'ping', method: 'GET', path: '/api/mini/ping' }],
+    })
+    const pkg = (version: string) => ({
+      package: Buffer.from(makeZip([
+        { name: 'mini/manifest.json', content: manifest(version) },
+        { name: 'mini/index.mjs', content: `import { ver } from './lib/helper.ts'\nexport default () => ({ handlers: { ping: async () => ({ version: ver }) } })\n` },
+        { name: 'mini/lib/helper.ts', content: `export const ver = ${JSON.stringify(version)}\n` },
+      ])).toString('base64'),
+    })
+    const install1 = await app.inject({ method: 'POST', url: '/admin/extensions/install-package', headers: H, payload: pkg('1.0.0') })
+    assert.equal(install1.statusCode, 200)
+    const ping1 = await app.inject({ method: 'GET', url: '/api/mini/ping', headers: H })
+    assert.equal(ping1.statusCode, 200)
+    assert.equal((ping1.json() as { data: { version: string } }).data.version, '1.0.0', '首次上传无需重启即可调用')
+
+    const install2 = await app.inject({ method: 'POST', url: '/admin/extensions/install-package', headers: H, payload: pkg('2.0.0') })
+    assert.equal(install2.statusCode, 200)
+    const ping2 = await app.inject({ method: 'GET', url: '/api/mini/ping', headers: H })
+    assert.equal(ping2.statusCode, 200)
+    assert.equal((ping2.json() as { data: { version: string } }).data.version, '2.0.0', '重传后内部 lib 模块也要换代')
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('计费：新装的源立刻有成本行并计入今日消耗；匿名调用不归属账号（不进流水）', async () => {
   const { app, root, quota, host } = await makeApp()
   try {
