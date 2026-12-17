@@ -77,6 +77,14 @@ export function generateRedeemCode(): string {
   return groups.join('-')
 }
 
+/** 批次编号固定 YYYYMMDDHHMMSS + 4 位随机数字（按平台时区，例如 202610101552005913） */
+export function generateRedeemBatchNo(tzOffsetHours = 8, now = Date.now()): string {
+  const local = new Date(now + tzOffsetHours * 3600_000)
+  const p = (n: number) => String(n).padStart(2, '0')
+  const stamp = `${local.getUTCFullYear()}${p(local.getUTCMonth() + 1)}${p(local.getUTCDate())}${p(local.getUTCHours())}${p(local.getUTCMinutes())}${p(local.getUTCSeconds())}`
+  return `${stamp}${String(randomInt(0, 10_000)).padStart(4, '0')}`
+}
+
 export class DbQuotaExtra {
   private readonly db: Database
   private readonly quota: DbQuota
@@ -226,8 +234,12 @@ export class DbQuotaExtra {
   }
 
   // ---- 卡密 ----
-  createRedeemCodes(input: { count: number; planId: number; planName: string; durationDays?: number; note?: string; batchNo?: string }): RedeemRow[] {
-    const batch = input.batchNo ?? `B${Date.now().toString(36).toUpperCase()}`
+  createRedeemCodes(input: { count: number; planId: number; planName: string; durationDays?: number; note?: string; batchNo?: string; tzOffsetHours?: number }): RedeemRow[] {
+    let batch = input.batchNo
+    if (!batch) {
+      do batch = generateRedeemBatchNo(input.tzOffsetHours)
+      while (this.db.get<{ id: number }>('SELECT id FROM redeem_codes WHERE batch_no = ? LIMIT 1', batch))
+    }
     const durationDays = Math.max(0, Math.floor(Number(input.durationDays) || 0))
     const note = (input.note ?? '').trim()
     const out: RedeemRow[] = []

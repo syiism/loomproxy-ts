@@ -443,6 +443,7 @@ export function registerQuotaRoutes(app: FastifyInstance, deps: AdminContext): v
       planId: plan.id,
       planName: plan.name,
       durationDays,
+      tzOffsetHours: config.tzOffsetHours,
       ...(b.note ? { note: b.note } : {}),
       ...(b.batch_no ? { batchNo: b.batch_no } : {}),
     }) ?? []
