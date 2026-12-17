@@ -16,7 +16,6 @@
           <div class="flex items-center gap-2">
             <UiTag tone="blue" :label="'Lv.' + (p.level ?? 0)" />
             <UiTag v-if="p.role" :tone="roleTone(p.role.code)" :label="p.role.name || p.role.code" />
-            <UiTag :tone="statusTone(p.status)" :label="p.status === 1 ? '启用' : '禁用'" />
           </div>
         </div>
         <div class="font-serif text-xl font-medium tracking-tight mb-1">{{ p.name }}</div>
@@ -67,12 +66,6 @@
             <option v-for="r in allRoles" :key="r.id" :value="r.id">
               {{ r.name }}（{{ r.code }}）{{ r.status !== 1 ? ' — 已禁用' : '' }}
             </option>
-          </select>
-        </UiField>
-        <UiField v-if="editingPlan" label="状态">
-          <select v-model="planForm.status" class="input">
-            <option :value="1">启用</option>
-            <option :value="0">禁用</option>
           </select>
         </UiField>
       </form>
@@ -236,7 +229,7 @@ import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
 import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
-import { statusTone, roleTone, toast, revealObserve } from '../../utils.js'
+import { roleTone, toast, revealObserve } from '../../utils.js'
 
 const loading = ref(true)
 const error = ref('')
@@ -245,7 +238,7 @@ const submitting = ref(false)
 const allRoles = ref([])
 const planModalOpen = ref(false)
 const editingPlan = ref(null)
-const planForm = ref({ code: '', name: '', description: '', status: 1, level: 0, role_id: 0 })
+const planForm = ref({ code: '', name: '', description: '', level: 0, role_id: 0 })
 const deletePlanTarget = ref(null)
 const limitsPlan = ref(null)
 const limits = ref([])
@@ -313,7 +306,7 @@ const openCreatePlan = async () => {
     try { allRoles.value = (await adminApi.listRoles()) || [] } catch (e) { toast(e.message, 'error') }
   }
   editingPlan.value = null
-  planForm.value = { code: '', name: '', description: '', status: 1, level: 0, role_id: 0 }
+  planForm.value = { code: '', name: '', description: '', level: 0, role_id: 0 }
   planModalOpen.value = true
 }
 
@@ -322,7 +315,7 @@ const openEditPlan = async (p) => {
     try { allRoles.value = (await adminApi.listRoles()) || [] } catch (e) { toast(e.message, 'error') }
   }
   editingPlan.value = p
-  planForm.value = { code: p.code, name: p.name, description: p.description || '', status: p.status, level: p.level ?? 0, role_id: p.role_id || 0 }
+  planForm.value = { code: p.code, name: p.name, description: p.description || '', level: p.level ?? 0, role_id: p.role_id || 0 }
   planModalOpen.value = true
 }
 
@@ -335,7 +328,6 @@ const savePlan = async () => {
       await adminApi.updatePlan(editingPlan.value.id, {
         name: planForm.value.name.trim(),
         description: planForm.value.description.trim(),
-        status: planForm.value.status,
         level: planForm.value.level ?? 0,
         role_id: roleId,
       })

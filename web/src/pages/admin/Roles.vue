@@ -18,7 +18,6 @@
               <div class="font-medium">{{ r.name }}</div>
               <div class="font-mono text-xs text-text-muted">#{{ r.id }}</div>
             </div>
-            <UiTag :tone="statusTone(r.status)" :label="r.status === 1 ? '启用' : '禁用'" />
           </div>
           <div class="space-y-2 text-sm mb-4">
             <div><UiTag :tone="roleTone(r.code)" :label="r.code" /></div>
@@ -34,7 +33,7 @@
       <!-- 桌面端表格 -->
       <UiTable wrap-class="hidden sm:block reveal">
           <thead>
-            <tr><th>ID</th><th>代码</th><th>名称</th><th>说明</th><th>状态</th><th>操作</th></tr>
+            <tr><th>ID</th><th>代码</th><th>名称</th><th>说明</th><th>操作</th></tr>
           </thead>
           <tbody>
             <tr v-for="r in list" :key="r.id">
@@ -42,7 +41,6 @@
               <td><UiTag :tone="roleTone(r.code)" :label="r.code" /></td>
               <td class="font-medium">{{ r.name }}</td>
               <td class="text-text-muted">{{ r.description || '—' }}</td>
-              <td><UiTag :tone="statusTone(r.status)" :label="r.status === 1 ? '启用' : '禁用'" /></td>
               <td>
                 <div class="flex gap-3">
                   <button @click="openEdit(r)" class="text-xs text-text-muted hover:text-text transition-colors">编辑</button>
@@ -66,12 +64,6 @@
         <UiField label="说明">
           <input v-model="form.description" class="input" maxlength="255">
         </UiField>
-        <UiField v-if="editing" label="状态">
-          <select v-model="form.status" class="input" :disabled="editing.code === 'admin'">
-            <option :value="1">启用</option>
-            <option :value="0">禁用</option>
-          </select>
-        </UiField>
       </form>
     </UiModal>
 
@@ -92,7 +84,7 @@ import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
 import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
-import { roleTone, statusTone, toast, revealObserve } from '../../utils.js'
+import { roleTone, toast, revealObserve } from '../../utils.js'
 
 const BUILTIN = ['admin', 'user', 'vip']
 
@@ -102,7 +94,7 @@ const list = ref([])
 const submitting = ref(false)
 const modalOpen = ref(false)
 const editing = ref(null)
-const form = ref({ code: '', name: '', description: '', status: 1 })
+const form = ref({ code: '', name: '', description: '' })
 const deleteTarget = ref(null)
 
 const isBuiltin = (r) => BUILTIN.includes(r.code)
@@ -121,13 +113,13 @@ const load = async () => {
 
 const openCreate = () => {
   editing.value = null
-  form.value = { code: '', name: '', description: '', status: 1 }
+  form.value = { code: '', name: '', description: '' }
   modalOpen.value = true
 }
 
 const openEdit = (r) => {
   editing.value = r
-  form.value = { code: r.code, name: r.name, description: r.description || '', status: r.status }
+  form.value = { code: r.code, name: r.name, description: r.description || '' }
   modalOpen.value = true
 }
 
@@ -139,7 +131,6 @@ const save = async () => {
       await adminApi.updateRole(editing.value.id, {
         name: form.value.name.trim(),
         description: form.value.description.trim(),
-        status: form.value.status,
       })
       toast('角色已更新', 'success')
     } else {

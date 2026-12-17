@@ -277,18 +277,13 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AdminContext):
   })
   app.post('/admin/roles', async (req, reply) => {
     if (!(await guard(req, reply))) return
-    const b = (req.body ?? {}) as { code?: string; name?: string; description?: string; status?: number }
+    const b = (req.body ?? {}) as { code?: string; name?: string; description?: string }
     if (!b.code || !b.name) {
       reply.code(400).send(fail(config.errorCode, '缺少角色码或名称'))
       return
     }
     try {
-      return ok(stores.roles?.create({
-        code: b.code,
-        name: b.name,
-        ...(b.description ? { description: b.description } : {}),
-        ...(b.status !== undefined ? { status: b.status } : {}),
-      }))
+      return ok(stores.roles?.create({ code: b.code, name: b.name, ...(b.description ? { description: b.description } : {}) }))
     } catch (e) {
       reply.code(400).send(fail(config.errorCode, e instanceof Error ? e.message : '创建失败'))
     }
@@ -296,7 +291,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AdminContext):
   app.patch('/admin/roles/:id', async (req, reply) => {
     if (!(await guard(req, reply))) return
     const { id } = req.params as { id: string }
-    const b = (req.body ?? {}) as { name?: string; description?: string; status?: number }
+    const b = (req.body ?? {}) as { name?: string; description?: string }
     return ok(stores.roles?.update(Number(id), b) ?? {})
   })
   app.delete('/admin/roles/:id', async (req, reply) => {

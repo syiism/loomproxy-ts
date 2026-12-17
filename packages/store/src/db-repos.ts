@@ -196,7 +196,7 @@ export class DbUsers implements UserStore {
 
   private rolesOf(userId: number): RoleView[] {
     return this.db.all<RoleView>(
-      `SELECT r.id, r.code, r.name, r.description, r.status FROM roles r
+      `SELECT r.id, r.code, r.name, r.description FROM roles r
          JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.id`,
       userId,
     )
@@ -206,7 +206,7 @@ export class DbUsers implements UserStore {
     if (planId === null) return null
     const p = this.db.get<PlanRow>('SELECT * FROM plans WHERE id = ?', planId)
     return p
-      ? { id: p.id, name: p.name, code: p.code, description: p.description, status: p.status, level: p.level ?? 0, role_id: p.role_id ?? 0 }
+      ? { id: p.id, name: p.name, code: p.code, description: p.description, level: p.level ?? 0, role_id: p.role_id ?? 0 }
       : null
   }
 
@@ -392,8 +392,8 @@ export function asUserStore(users: DbUsers): UserStore {
 
 export interface RoleStore {
   list(): RoleView[]
-  create(input: { code: string; name: string; description?: string; status?: number }): RoleView
-  update(id: number, patch: { name?: string; description?: string; status?: number }): RoleView | undefined
+  create(input: { code: string; name: string; description?: string }): RoleView
+  update(id: number, patch: { name?: string; description?: string }): RoleView | undefined
   remove(id: number): boolean
 }
 
@@ -405,24 +405,22 @@ export class DbRoles implements RoleStore {
   }
 
   list(): RoleView[] {
-    return this.db.all<RoleView>('SELECT id, code, name, description, status FROM roles ORDER BY id')
+    return this.db.all<RoleView>('SELECT id, code, name, description FROM roles ORDER BY id')
   }
 
-  create(input: { code: string; name: string; description?: string; status?: number }): RoleView {
-    const status = input.status === 0 ? 0 : 1
+  create(input: { code: string; name: string; description?: string }): RoleView {
     const { lastInsertRowid } = this.db.run(
-      'INSERT INTO roles (code, name, description, status, created_at) VALUES (?,?,?,?,?)',
-      input.code, input.name, input.description ?? '', status, nowIso(),
+      'INSERT INTO roles (code, name, description, created_at) VALUES (?,?,?,?)',
+      input.code, input.name, input.description ?? '', nowIso(),
     )
-    return { id: lastInsertRowid, code: input.code, name: input.name, description: input.description ?? '', status }
+    return { id: lastInsertRowid, code: input.code, name: input.name, description: input.description ?? '' }
   }
 
-  update(id: number, patch: { name?: string; description?: string; status?: number }): RoleView | undefined {
+  update(id: number, patch: { name?: string; description?: string }): RoleView | undefined {
     const sets: string[] = []
     const params: SqlValue[] = []
     if (patch.name !== undefined) { sets.push('name = ?'); params.push(patch.name) }
     if (patch.description !== undefined) { sets.push('description = ?'); params.push(patch.description) }
-    if (patch.status !== undefined) { sets.push('status = ?'); params.push(patch.status === 0 ? 0 : 1) }
     if (sets.length === 0) return this.list().find((r) => r.id === id)
     params.push(id)
     this.db.run(`UPDATE roles SET ${sets.join(', ')} WHERE id = ?`, ...params)
@@ -439,10 +437,9 @@ export class DbRoles implements RoleStore {
 
 export interface PlanStore {
   list(): PlanView[]
-  listAll(): PlanView[]
   byId(id: number): PlanView | undefined
-  create(input: { name: string; code?: string; description?: string; status?: number; level?: number; roleId?: number }): PlanView
-  update(id: number, patch: { name?: string; description?: string; status?: number; level?: number; roleId?: number }): PlanView | undefined
+  create(input: { name: string; code?: string; description?: string; level?: number; roleId?: number }): PlanView
+  update(id: number, patch: { name?: string; description?: string; level?: number; roleId?: number }): PlanView | undefined
   remove(id: number): boolean
 }
 
@@ -454,36 +451,30 @@ export class DbPlans implements PlanStore {
   }
 
   list(): PlanView[] {
-    return this.db.all<PlanView>('SELECT id, name, code, description, status, level, role_id FROM plans WHERE status = 1 ORDER BY id')
-  }
-
-  listAll(): PlanView[] {
-    return this.db.all<PlanView>('SELECT id, name, code, description, status, level, role_id FROM plans ORDER BY id')
+    return this.db.all<PlanView>('SELECT id, name, code, description, level, role_id FROM plans WHERE status = 1 ORDER BY id')
   }
 
   byId(id: number): PlanView | undefined {
-    return this.db.get<PlanView>('SELECT id, name, code, description, status, level, role_id FROM plans WHERE id = ?', id)
+    return this.db.get<PlanView>('SELECT id, name, code, description, level, role_id FROM plans WHERE id = ?', id)
   }
 
-  create(input: { name: string; code?: string; description?: string; status?: number; level?: number; roleId?: number }): PlanView {
+  create(input: { name: string; code?: string; description?: string; level?: number; roleId?: number }): PlanView {
     const now = nowIso()
-    const status = input.status === 0 ? 0 : 1
     const level = Number.isFinite(input.level) && Number(input.level) >= 0 ? Math.floor(Number(input.level)) : 0
     const roleId = Number.isFinite(input.roleId) && Number(input.roleId) >= 0 ? Math.floor(Number(input.roleId)) : 0
     const code = input.code ?? `plan_${Date.now()}`
     const { lastInsertRowid } = this.db.run(
       'INSERT INTO plans (name, code, description, status, level, role_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)',
-      input.name, code, input.description ?? '', status, level, roleId, now, now,
+      input.name, code, input.description ?? '', 1, level, roleId, now, now,
     )
-    return { id: lastInsertRowid, name: input.name, code, description: input.description ?? '', status, level, role_id: roleId }
+    return { id: lastInsertRowid, name: input.name, code, description: input.description ?? '', level, role_id: roleId }
   }
 
-  update(id: number, patch: { name?: string; description?: string; status?: number; level?: number; roleId?: number }): PlanView | undefined {
+  update(id: number, patch: { name?: string; description?: string; level?: number; roleId?: number }): PlanView | undefined {
     const sets: string[] = []
     const params: SqlValue[] = []
     if (patch.name !== undefined) { sets.push('name = ?'); params.push(patch.name) }
     if (patch.description !== undefined) { sets.push('description = ?'); params.push(patch.description) }
-    if (patch.status !== undefined) { sets.push('status = ?'); params.push(patch.status === 0 ? 0 : 1) }
     if (patch.level !== undefined) {
       sets.push('level = ?')
       params.push(Number.isFinite(patch.level) && Number(patch.level) >= 0 ? Math.floor(Number(patch.level)) : 0)
