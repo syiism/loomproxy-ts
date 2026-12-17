@@ -107,6 +107,8 @@ export async function compose(opts: ComposeOptions = {}): Promise<Composed> {
   }
 
   const settings = new DbSettings(db)
+  // 旧评论段号偏移在退役 fq_comment_para_offset 前先记下，服务包扫描完成后迁到 comment_para_offset
+  const legacyCommentParaOffset = settings.get('fq_comment_para_offset')
   // 内置设置：键/初值/类型/说明与 Go 的 db/seed.go 逐条对齐（29 条），幂等且不覆盖管理员改过的值
   seedBuiltinSettings(settings, (m) => logger.info(m))
   const dataSources = new DbDataSources(db)
@@ -241,6 +243,10 @@ export async function compose(opts: ComposeOptions = {}): Promise<Composed> {
   // 成本行与授权行都由 host 的 onPluginActive 钩子落（见上）：启动扫描与运行期安装同一条路径
   const infos = await host.scanSync()
   logger.info(`插件扫描完成：${infos.length} 个（active=${infos.filter((i) => i.state === 'active').length}）`)
+  if (legacyCommentParaOffset !== '' && settings.list().some((r) => r.key === 'comment_para_offset')) {
+    settings.set('comment_para_offset', legacyCommentParaOffset)
+    logger.info(`已迁移评论段号偏移：fq_comment_para_offset → comment_para_offset=${legacyCommentParaOffset}`)
+  }
 
   // 插件加载完再启动池（源的池声明在加载时登记，启动要等所有人就位）
   await pools.startAll()

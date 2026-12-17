@@ -4,7 +4,7 @@
   "display": "评论服务",
   "description": "番茄段评/章评/书评/回复服务（外部服务扩展包，签名会话来自外部协议树）",
   "sdk_version": "^2",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "entry": "./index.mjs",
   "isolation": "in-process",
   "profile": "legacy-comment",
@@ -74,6 +74,6 @@
     }
   ],
   "config": [
-    { "key": "fq_comment_para_offset", "type": "number", "default": "0", "description": "番茄段号偏移" }
+    { "key": "comment_para_offset", "type": "number", "default": "0", "description": "番茄段号偏移" }
   ]
 }

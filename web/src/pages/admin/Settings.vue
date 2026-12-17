@@ -321,8 +321,8 @@ const sourceGroups = computed(() => {
 // 渲染顺序：内置功能卡在前，源卡按声明源在后
 const ALL_GROUPS = computed(() => [...GROUPS, ...sourceGroups.value])
 
-// 兜底卡：既不受功能卡管理、也不属于任何数据源的 key（后续版本新增、未识别）
-const customEntries = computed(() => list.value.filter(s => !MANAGED_KEYS.has(s.key) && !s.source))
+// 兜底卡：既不受功能卡管理、也不属于任何数据源/服务配置的 key（后续版本新增、未识别）
+const customEntries = computed(() => list.value.filter(s => !MANAGED_KEYS.has(s.key) && !s.source && !s.service))
 
 // gate: 'providerHttp' 表示仅 http 通道可编辑（mock 下置灰）
 const fieldDisabled = (f) => f.gate === 'providerHttp' && form.value.verify_provider === 'mock'
@@ -406,7 +406,7 @@ const load = async () => {
     for (const s of list.value) {
       map[s.key] = s
       // 受管键与源声明键都要进表单态（源键由 sourceGroups 渲染，缺了会控件无值、diff 失效）
-      if (MANAGED_KEYS.has(s.key) || s.source) {
+      if (MANAGED_KEYS.has(s.key) || s.source || s.service) {
         // 敏感键（P62）只写不回显：控件永远空着，保存留空 = 后端保持原值
         const masked = sensitive.value.has(s.key)
         f[s.key] = masked ? '' : (s.type === 'bool' ? s.value === 'true' : s.value)

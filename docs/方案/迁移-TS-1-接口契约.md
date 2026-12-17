@@ -177,7 +177,7 @@ Monitor 早于 Access/Billing/RateLimit；IPBlock 晚于 CORS；RequiredParams �
 
 **CORS**：网关定位为任意来源可带 Cookie 调用。`onRequest` 回显请求的 `Origin`（不写 `*`——规范不允许 `*` 配 credentials）、带 `Access-Control-Allow-Credentials: true`；`OPTIONS` 预检直接 204，放行 GET/POST/PUT/PATCH/DELETE/OPTIONS 与常用鉴权头。
 
-七条 `/api/*` 评论端点属于**新治理域**，不占五动作数据面契约：默认要求登录会话（env 静态键不算身份）；设置项 `fq_comment_auth_required=false` 时可匿名调用，但 IP 黑名单与每 IP 限频始终生效，`/admin/comment/status` 仍只给管理员。成功仍取 `payload.data`，失败是控制面 `{code,msg}`。协议树缺失或设置项关闭时回 501，不返回空列表。上游主链（POST）失败或空列表时按 `comment-ui` 的顺序走 UGC GET 兜底；GET 签名 body 必须为 `null`，否则 `x-ss-stub` 会漂移。
+七条 `/api/*` 评论端点属于**新治理域**，不占五动作数据面契约：默认要求登录会话（env 静态键不算身份）；在操作管理把评论操作鉴权设为 `none` 后可匿名调用，IP 黑名单与操作限流策略始终生效，`/admin/comment/status` 仍只给管理员。成功仍取 `payload.data`，失败是控制面 `{code,msg}`。协议树缺失或服务/操作禁用时回 501/503，不返回空列表。上游主链（POST）失败或空列表时按 `comment-ui` 的顺序走 UGC GET 兜底；GET 签名 body 必须为 `null`，否则 `x-ss-stub` 会漂移。
 
 ### 6.2 用户域
 

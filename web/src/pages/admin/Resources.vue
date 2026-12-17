@@ -56,7 +56,7 @@
               <td v-if="tab === 'source'">
                 <button class="text-xs transition-colors"
                   :class="rankOf(r) ? 'text-pale-green-fg hover:opacity-70' : 'text-text-muted hover:text-text'"
-                  @click="toggleRank(r)">{{ rankOf(r) ? '榜单可见' : '榜单隐藏' }}</button>
+                  @click="toggleRank(r)">{{ rankOf(r) ? '可见' : '隐藏' }}</button>
               </td>
               <td v-if="tab === 'source'">
                 <input class="input w-[14rem] max-w-full font-mono text-xs" :value="addressOf(r)" @input="setAddress(r, $event.target.value)" @change="saveAddresses" placeholder="留空用源内置">
@@ -404,7 +404,7 @@ const openEdit = (r) => {
     category: r.category || '',
     description: r.description || '',
     sort_order: Number(r.sort_order) || 0,
-    config: {},
+    config: Object.fromEntries((r.config || []).map((c) => [c.key, c.value ?? ''])),
     enabled: !!r.enabled,
   }
   editOpen.value = true

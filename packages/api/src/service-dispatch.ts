@@ -144,7 +144,7 @@ export function createGatewayHandler(deps: ServiceGatewayDeps) {
           return
         }
         if (service.state === 'disabled') {
-          if (legacy) failReply(reply, 501, deps.config.errorCode, '评论服务已在系统设置中关闭')
+          if (legacy) failReply(reply, 501, deps.config.errorCode, '评论服务已禁用')
           else failReply(reply, 503, deps.config.errorCode, '服务已禁用')
           return
         }
@@ -155,7 +155,7 @@ export function createGatewayHandler(deps: ServiceGatewayDeps) {
           return
         }
         if (!policy || !policy.enabled) {
-          if (legacy) failReply(reply, 501, deps.config.errorCode, '评论服务已在系统设置中关闭')
+          if (legacy) failReply(reply, 501, deps.config.errorCode, '评论接口已禁用')
           else failReply(reply, 503, deps.config.errorCode, '接口已禁用')
           return
         }
@@ -374,7 +374,7 @@ export function registerLegacyCommentService(
     version: '0.0.0-compat',
     profile: 'legacy-comment',
     operations: parsed.operations,
-    config: [{ key: 'fq_comment_para_offset', type: 'number', default: '0', description: '番茄段号偏移' }],
+    config: [{ key: 'comment_para_offset', type: 'number', default: '0', description: '番茄段号偏移' }],
     ready: true,
     handlers: {
       async bubbles(ctx) {

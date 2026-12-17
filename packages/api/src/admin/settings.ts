@@ -18,11 +18,20 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: AdminContext)
     for (const entry of deps.host?.registryRef.list() ?? []) {
       for (const decl of entry.meta.settings ?? []) declared.set(decl.key, { code: entry.code, display: entry.meta.display })
     }
+    // 服务包声明的 config 键由资源管理页维护，不再落进设置页「自定义配置」兜底卡
+    const serviceDeclared = new Map<string, { code: string; display: string }>()
+    for (const svc of deps.host?.serviceInfo() ?? []) {
+      const raw = svc.manifest?.config
+      const decls = Array.isArray(raw) ? raw : svc.manifest?.settings ?? []
+      for (const decl of decls) serviceDeclared.set(decl.key, { code: `service:${svc.id}`, display: svc.name })
+    }
     const items = rows.map((r) => {
       const src = declared.get(r.key)
+      const svc = serviceDeclared.get(r.key)
       return {
         ...r,
         ...(src ? { source: src.code, source_display: src.display } : {}),
+        ...(svc ? { service: svc.code, service_display: svc.display } : {}),
       }
     })
     return ok({ items, sensitive_keys: stores.settings?.sensitiveKeys() ?? [] })

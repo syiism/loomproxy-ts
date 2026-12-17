@@ -1692,12 +1692,22 @@ test('评论服务端点：鉴权开关、信封形状与参数校验', async ()
   try {
     const anonymous = await app.inject({ method: 'GET', url: '/api/paragraph/bubbles?book_id=b&item_id=c' })
     assert.equal(anonymous.statusCode, 401)
+    assert.equal(settings.list().some((r) => r.key.startsWith('fq_comment_')), false, 'fq_comment_* 旧设置应已退役')
 
-    // 关掉评论鉴权后匿名可读，但限频与黑名单仍在（治理面板读数不受影响）
-    settings.set('fq_comment_auth_required', 'false')
+    // 评论鉴权改由统一操作治理（auth_mode=none）控制；匿名可读但限频与黑名单仍在
+    const AH = { authorization: `Bearer ${adminToken()}`, 'content-type': 'application/json' }
+    const allowAnon = await app.inject({
+      method: 'PATCH', url: '/admin/operations/service.comment.bubbles',
+      headers: AH, payload: { auth: 'none' },
+    })
+    assert.equal(allowAnon.statusCode, 200)
     const open = await app.inject({ method: 'GET', url: '/api/paragraph/bubbles?book_id=b&item_id=c' })
     assert.equal(open.statusCode, 200)
-    settings.set('fq_comment_auth_required', 'true')
+    const restoreAuth = await app.inject({
+      method: 'PATCH', url: '/admin/operations/service.comment.bubbles',
+      headers: AH, payload: { auth: 'session' },
+    })
+    assert.equal(restoreAuth.statusCode, 200)
 
     const H = { authorization: `Bearer ${userToken()}` }
     const bubbles = await app.inject({ method: 'GET', url: '/api/paragraph/bubbles?book_id=b&item_id=c', headers: H })
@@ -1729,9 +1739,10 @@ test('评论服务端点：鉴权开关、信封形状与参数校验', async ()
       headers: { authorization: `Bearer ${adminToken()}` },
     })
     assert.equal(status.statusCode, 200)
-    const statusData = (status.json() as { data: { assembled: boolean; endpoints: string[] } }).data
+    const statusData = (status.json() as { data: { assembled: boolean; endpoints: string[]; para_offset: number } }).data
     assert.equal(statusData.assembled, true)
     assert.equal(statusData.endpoints.length, 7)
+    assert.equal(statusData.para_offset, 0)
     const denied = await app.inject({ method: 'GET', url: '/admin/comment/status', headers: H })
     assert.equal(denied.statusCode, 403)
   } finally {

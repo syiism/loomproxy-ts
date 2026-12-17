@@ -30,7 +30,7 @@ export class CommentService {
   }
 
   private paraIndex(raw: number | undefined): number {
-    const offset = this.deps.settings.getInt('fq_comment_para_offset', 0)
+    const offset = this.deps.settings.getInt('comment_para_offset', 0)
     return Math.max(0, Math.trunc(Number(raw ?? 0)) || 0) + Math.max(0, offset)
   }
 

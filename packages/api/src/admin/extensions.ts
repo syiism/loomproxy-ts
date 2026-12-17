@@ -158,19 +158,19 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
     return await guard(req, reply)
   }
 
-  // ---- 评论治理兼容读数（旧面板/脚本仍读这一条；数据来自 service:comment 资源与旧设置投影）----
+  // ---- 评论治理兼容读数（旧面板/脚本仍读这一条；数据来自 service:comment 资源与统一治理策略）----
   app.get('/admin/comment/status', async (req, reply) => {
     if (!(await admin(req, reply))) return
     const svc = host.getService('comment')
     const assembled = !!svc && svc.ready && svc.state !== 'unready' && svc.state !== 'failed'
-    const enabledSetting = stores.settings?.getBool('fq_comment_enabled', true) ?? false
-    const enabled = enabledSetting && svc?.state !== 'disabled'
+    const enabled = !!svc && svc.state !== 'disabled' && svc.state !== 'failed'
+    const policy = resolveEffectivePolicy(policyDepsOf(deps), 'service.comment.bubbles')
     return ok({
       assembled,
       enabled,
-      auth_required: stores.settings?.getBool('fq_comment_auth_required', true) ?? true,
-      para_offset: stores.settings?.getInt('fq_comment_para_offset', 0) ?? 0,
-      rate_per_min: stores.settings?.getInt('fq_comment_rate_per_min', 30) ?? 30,
+      auth_required: policy ? policy.auth.mode !== 'none' : true,
+      para_offset: stores.settings?.getInt('comment_para_offset', 0) ?? 0,
+      rate_per_min: policy?.rate.mode === 'window' ? policy.rate.count : 0,
       endpoints: [...COMMENT_ENDPOINTS],
     })
   })
@@ -287,7 +287,6 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
           }
           if (svc.state === 'disabled') host.enableService(found.id)
           else if (svc.state === 'failed') await host.reload(found.id)
-          if (found.id === 'comment' && stores.settings) stores.settings.set('fq_comment_enabled', 'true')
           return ok({ ...(serviceExtensionOf(deps, found.id) ?? { id: found.id, kind: 'service' }) })
         }
         if (stores.dataSources) {
@@ -307,7 +306,6 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
       if (action === 'disable') {
         if (found.kind === 'service') {
           if (host.getService(found.id)?.state !== 'disabled') host.disableService(found.id)
-          if (found.id === 'comment' && stores.settings) stores.settings.set('fq_comment_enabled', 'false')
           return ok({ id: found.id, kind: 'service', state: 'disabled' })
         }
         if (stores.dataSources) {
@@ -452,31 +450,20 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
         return
       }
       const svcConfig = (body['config'] ?? {}) as Record<string, unknown>
-      const flatConfig: Record<string, unknown> = { ...svcConfig }
-      for (const key of ['enabled', 'auth_required', 'para_offset', 'rate_per_min']) {
-        if (body[key] !== undefined) flatConfig[key] = body[key]
-      }
-      for (const [key, value] of Object.entries(flatConfig)) {
+      const configRaw = svc.manifest?.config
+      const decls = Array.isArray(configRaw) ? configRaw : svc.manifest?.settings ?? []
+      for (const [key, value] of Object.entries(svcConfig)) {
         if (!stores.settings) break
-        const mapped = id === 'comment'
-          ? ({ enabled: 'fq_comment_enabled', auth_required: 'fq_comment_auth_required', para_offset: 'fq_comment_para_offset', rate_per_min: 'fq_comment_rate_per_min' } as Record<string, string>)[key]
-          : undefined
-        const settingKey = mapped ?? key
-        const existing = stores.settings.list().find((s) => s.key === settingKey)
-        if (!existing) {
-          // 只接受服务配置里声明过的键
-          const declared = svc.manifest?.config
-          const declaredKeys = Array.isArray(declared) ? declared.map((d) => d.key) : svc.manifest?.settings?.map((d) => d.key) ?? []
-          if (!declaredKeys.includes(settingKey) && !mapped) continue
-        }
-        stores.settings.register([{ key: settingKey, type: typeof value === 'boolean' ? 'bool' : typeof value === 'number' ? 'number' : 'string', default: '', description: '服务配置' }])
-        stores.settings.set(settingKey, typeof value === 'boolean' ? (value ? 'true' : 'false') : String(value ?? ''))
+        // 只接受服务 manifest 声明过的 config 键；不再为 comment 保留旧 fq_comment_* 映射
+        const decl = decls.find((d) => d.key === key)
+        if (!decl) continue
+        stores.settings.register([decl])
+        stores.settings.set(key, typeof value === 'boolean' ? (value ? 'true' : 'false') : String(value ?? ''))
       }
       if (body['status'] !== undefined || body['enabled'] !== undefined) {
         const want = body['enabled'] !== undefined ? Boolean(body['enabled']) : Number(body['status']) === 1
         if (svc.state === 'disabled' && want) host.enableService(id)
         if (svc.state !== 'disabled' && !want) host.disableService(id)
-        if (id === 'comment' && stores.settings) stores.settings.set('fq_comment_enabled', want ? 'true' : 'false')
       }
       return ok(resourceViewOf('service', id) ?? {})
     }
@@ -506,10 +493,8 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
         try {
           if (action === 'disable') {
             if (svc.state !== 'disabled') host.disableService(id)
-            if (id === 'comment' && stores.settings) stores.settings.set('fq_comment_enabled', 'false')
           } else if (svc.state === 'disabled') {
             host.enableService(id)
-            if (id === 'comment' && stores.settings) stores.settings.set('fq_comment_enabled', 'true')
           }
           return ok(resourceViewOf('service', id) ?? {})
         } catch (e) {

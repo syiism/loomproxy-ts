@@ -1,5 +1,5 @@
 // 统一治理策略解析：资源（source:<code>|service:<id>）→ 操作（source.x.action / service.x.op）。
-// 兼容旧设置（fq_comment_*、quota_costs）都只是投影：读的时候归一到同一份 EffectiveOperationPolicy。
+// 兼容旧数据（quota_costs）只是投影：读的时候归一到同一份 EffectiveOperationPolicy。
 import {
   AUTH_MODES,
   operationId as makeOperationId,
@@ -138,10 +138,9 @@ export function resolveEffectivePolicy(deps: PolicyDeps, opId: string): Effectiv
   const opEnabled = overrideEnabled !== '' ? overrideEnabled === 'true' : rowEnabled
   const svcEnabled = svc.state === 'active'
   const legacy = profile === 'legacy-comment'
-  const settingEnabled = legacy ? (deps.settings ? deps.settings.getBool('fq_comment_enabled', true) : true) : true
-  const enabled = opEnabled && svcEnabled && svc.ready && settingEnabled
+  const enabled = opEnabled && svcEnabled && svc.ready
   const enabledOrigin: EffectiveOperationPolicy['enabled_origin'] =
-    overrideEnabled !== '' || row ? 'operation' : legacy ? 'legacy-comment' : svc.state !== 'active' ? 'resource' : 'platform'
+    overrideEnabled !== '' || row ? 'operation' : svc.state !== 'active' || !svc.ready ? 'resource' : 'platform'
 
   const authOverride = authOverrideOf(deps.settings, opId)
   let authMode: AuthMode
@@ -150,8 +149,9 @@ export function resolveEffectivePolicy(deps: PolicyDeps, opId: string): Effectiv
     authMode = authOverride
     authOrigin = 'operation'
   } else if (legacy) {
-    authMode = deps.settings ? (deps.settings.getBool('fq_comment_auth_required', true) ? 'session' : 'none') : 'session'
-    authOrigin = 'legacy-comment'
+    // 兼容评论档默认要求登录会话；匿名/其他模式由操作治理的 auth 覆写决定
+    authMode = 'session'
+    authOrigin = 'platform'
   } else {
     authMode = deps.config.authEnabled ? 'credential' : 'none'
     authOrigin = 'platform'
@@ -162,11 +162,11 @@ export function resolveEffectivePolicy(deps: PolicyDeps, opId: string): Effectiv
   if (rowRate) {
     rate = { ...rowRate, origin: 'operation' }
   } else if (row) {
-    // 该操作已有独立策略行且次数/间隔均为 0 → 明确为不限（不能被全局兼容设置重新套上限）
+    // 该操作已有独立策略行且次数/间隔均为 0 → 明确为不限
     rate = { mode: 'none', count: 0, window_ms: 0, interval_ms: 0, origin: 'operation' }
   } else if (legacy) {
-    const perMin = Math.max(1, deps.settings ? deps.settings.getInt('fq_comment_rate_per_min', 30) : 30)
-    rate = { mode: 'window', count: perMin, window_ms: 60_000, interval_ms: 0, origin: 'legacy-comment' }
+    // 兼容评论档默认 30 次/分；各操作一旦有独立策略行就只认自己的行
+    rate = { mode: 'window', count: 30, window_ms: 60_000, interval_ms: 0, origin: 'platform' }
   } else {
     const spec = deps.quotaExtra?.rateSpecFor(null, group, action) ?? {}
     if (spec.count !== undefined && spec.windowMs !== undefined) {
@@ -248,7 +248,6 @@ export function updateOperationPolicy(deps: PolicyDeps, opId: string, patch: Ope
   const { kind, resourceId, action } = parsed
   const group = costGroupOf(kind, resourceId)
 
-  // 资源整体开关（评论服务兼容 fq_comment_enabled）
   if (patch.enabled !== undefined) {
     ensureSetting(deps.settings, `operation_enabled:${opId}`, 'bool', 'true')
     deps.settings.set(`operation_enabled:${opId}`, patch.enabled ? 'true' : 'false')
@@ -450,9 +449,16 @@ export function listResourceViews(deps: PolicyDeps, kind?: string) {
         extension_version: svc.version,
         actions: svc.operations.map((o) => o.id),
         operations: svc.operations.map((o) => makeOperationId('service', svc.id, o.id)),
-        config: (svc.manifest?.config && Array.isArray(svc.manifest.config) ? svc.manifest.config : svc.manifest?.settings ?? []).map((s) => ({
-          key: s.key, type: s.type, description: s.description, sensitive: s.sensitive === true,
-        })),
+        config: (svc.manifest?.config && Array.isArray(svc.manifest.config) ? svc.manifest.config : svc.manifest?.settings ?? []).map((s) => {
+          const raw = s.sensitive ? '' : deps.settings?.get(s.key)
+          return {
+            key: s.key,
+            type: s.type,
+            description: s.description,
+            sensitive: s.sensitive === true,
+            value: raw !== undefined && raw !== '' ? raw : String(s.default ?? ''),
+          }
+        }),
         diagnostics: svc.diagnostics ?? (svc.lastError ? { last_error: svc.lastError } : undefined),
       })
     }

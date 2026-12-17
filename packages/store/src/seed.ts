@@ -15,10 +15,6 @@ export const BUILTIN_SETTINGS: SettingDecl[] = [
   { key: 'jwt_expire_hours', type: 'number', default: '168', description: '登录 token 有效时长（小时），-1 表示永不过期；用户可在个人中心设置自己的时长覆盖' },
   { key: 'proxy_enabled_sources', type: 'string', default: '', description: '启用 IP 代理池的数据源/接口，逗号分隔（如 novel_a/chapter 单接口、novel_a 整源）；留空表示不限制（全部走代理）' },
   { key: 'rank_public_sources', type: 'string', default: '', description: '允许普通用户查看排行榜的数据源，逗号分隔的数据源码；留空=不对普通用户开放任何榜单。管理员不受此名单限制' },
-  { key: 'fq_comment_enabled', type: 'bool', default: 'true', description: '评论服务开关；关闭后三条评论端点回 501，不假造空数据' },
-  { key: 'fq_comment_auth_required', type: 'bool', default: 'true', description: '评论端点是否要求登录会话；关闭后匿名可调用，但仍过 IP 黑名单与每 IP 限频（治理面板不受此项影响）' },
-  { key: 'fq_comment_para_offset', type: 'number', default: '0', description: '番茄段号偏移：上游 para_index=0 是第一段，默认直接透传；仅在客户端段号口径不同时调整' },
-  { key: 'fq_comment_rate_per_min', type: 'number', default: '30', description: '评论服务每 IP 每分钟请求上限；超限回 429' },
   { key: 'aggregate_max_sources', type: 'number', default: '8', description: '聚合搜索（search 带 sources 参数）一次最多打几个源；默认 8、硬顶 64' },
   { key: 'announcement', type: 'string', default: '', description: '站内公告（留空=不展示；登录后面板顶部横幅展示，用户可关闭，内容变更后重新展示）' },
   { key: 'verify_code_scenes', type: 'string', default: '', description: '启用验证码校验的场景，逗号分隔（register、forgot_password）；留空=全部关闭，业务行为不变' },
@@ -55,7 +51,17 @@ export function defaultPerSourceLimit(planCode: string): number {
 }
 
 /** 已废弃的键：启动期清掉（留着会以"未被管理的 key"赖在面板「自定义配置」卡里，看着像还能生效） */
-export const REMOVED_SETTINGS = ['rank_public_enabled', 'legado_import_url', 'site_name']
+export const REMOVED_SETTINGS = [
+  'rank_public_enabled',
+  'legado_import_url',
+  'site_name',
+  // 评论四项已退役：启停走资源/操作治理，鉴权走操作 auth_mode，限流走操作策略行，
+  // 段号偏移改为评论服务包自带的 config 项 comment_para_offset。
+  'fq_comment_enabled',
+  'fq_comment_auth_required',
+  'fq_comment_para_offset',
+  'fq_comment_rate_per_min',
+]
 
 type SettingsLike = { register(decls: SettingDecl[]): void; remove(key: string): boolean }
 
