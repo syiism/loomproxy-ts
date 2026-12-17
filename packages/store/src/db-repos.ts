@@ -41,6 +41,7 @@ export type UserView = SessionUser & {
   email: string
   content_consent: boolean
   plan_id: number | null
+  plan_expire_at: string | null
   plan: PlanView | null
   created_at: string
   updated_at: string
@@ -57,6 +58,7 @@ type UserRow = {
   status: number
   content_consent: number
   plan_id: number | null
+  plan_expire_at: string | null
   last_login_at: string | null
   created_at: string
   updated_at: string
@@ -219,6 +221,7 @@ export class DbUsers implements UserStore {
       status: row.status,
       content_consent: bool(row.content_consent),
       plan_id: row.plan_id,
+      plan_expire_at: row.plan_expire_at,
       plan: this.planOf(row.plan_id),
       roles: this.rolesOf(row.id),
       created_at: row.created_at,

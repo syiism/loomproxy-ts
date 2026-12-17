@@ -271,8 +271,22 @@ export class DbQuota {
     this.db.run('UPDATE users SET quota_reset_at = ?, updated_at = ? WHERE id = ?', nowIso(), nowIso(), userId)
   }
 
-  setPlan(userId: number, planId: number | null): void {
-    this.db.run('UPDATE users SET plan_id = ?, updated_at = ? WHERE id = ?', planId, nowIso(), userId)
+  setPlan(userId: number, planId: number | null, planExpireAt?: string | null): void {
+    if (planExpireAt === undefined) {
+      this.db.run('UPDATE users SET plan_id = ?, updated_at = ? WHERE id = ?', planId, nowIso(), userId)
+      return
+    }
+    this.db.run(
+      'UPDATE users SET plan_id = ?, plan_expire_at = ?, updated_at = ? WHERE id = ?',
+      planId, planExpireAt, nowIso(), userId,
+    )
+  }
+
+  planState(userId: number): { planId: number | null; expireAt: string | null } {
+    const row = this.db.get<{ plan_id: number | null; plan_expire_at: string | null }>(
+      'SELECT plan_id, plan_expire_at FROM users WHERE id = ?', userId,
+    )
+    return { planId: row?.plan_id ?? null, expireAt: row?.plan_expire_at ?? null }
   }
 
   // ---- 接口消耗（Interfaces 页）----

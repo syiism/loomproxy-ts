@@ -13,6 +13,7 @@ export type SessionUser = {
   email: string
   status: number
   roles: RoleView[]
+  plan_expire_at?: string | null
 }
 
 export interface UserStore {

@@ -206,6 +206,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AdminContext):
       username: user.username,
       plan_name: plan?.name ?? '',
       plan_code: plan?.code ?? '',
+      plan_expire_at: user.plan_expire_at,
       plan_alias: '', // 业务别名表未随仓库迁移；面板只在非空时显示
       quota_reset_at: q?.resetAt(user.id) ?? null,
       usage_since: since,

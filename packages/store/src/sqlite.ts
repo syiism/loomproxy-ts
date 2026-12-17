@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
   status INTEGER NOT NULL DEFAULT 1,
   content_consent INTEGER NOT NULL DEFAULT 1,
   plan_id INTEGER,
+  plan_expire_at TEXT,
   quota_reset_at TEXT,
   last_login_at TEXT,
   created_at TEXT NOT NULL,
@@ -204,6 +205,8 @@ CREATE TABLE IF NOT EXISTS redeem_codes (
   batch_no TEXT NOT NULL DEFAULT '',
   plan_id INTEGER NOT NULL,
   plan_name TEXT NOT NULL DEFAULT '',
+  duration_days INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
   status INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   used_at TEXT,
@@ -328,6 +331,9 @@ export class SqliteDb implements Database {
     // 老库补列：CREATE TABLE IF NOT EXISTS 不会给已存在的表加字段，而发版时不能要求重建库
     this.ensureColumn('source_groups', 'description', "TEXT NOT NULL DEFAULT ''")
     this.ensureColumn('sessions', 'last_active_at', 'TEXT')
+    this.ensureColumn('users', 'plan_expire_at', 'TEXT')
+    this.ensureColumn('redeem_codes', 'duration_days', 'INTEGER NOT NULL DEFAULT 0')
+    this.ensureColumn('redeem_codes', 'note', "TEXT NOT NULL DEFAULT ''")
     this.ensureColumn('plans', 'level', 'INTEGER NOT NULL DEFAULT 0')
     this.ensureColumn('plans', 'role_id', 'INTEGER NOT NULL DEFAULT 0')
     // SDK 1 老库的转移表补 Go 列（旧 username/operator/deleted_at 留着不用，无数据丢失）

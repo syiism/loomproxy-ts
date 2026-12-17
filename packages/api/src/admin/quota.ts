@@ -340,7 +340,7 @@ export function registerQuotaRoutes(app: FastifyInstance, deps: AdminContext): v
       is_admin: isAdmin,
       plan_name: user.plan?.name ?? '',
       plan_code: user.plan?.code ?? '',
-      plan_expire_at: null,
+      plan_expire_at: user.plan_expire_at,
       active_users: isAdmin ? q?.activeUsersAll(since) ?? 0 : 0,
       call_count: isAdmin ? q?.callCountSince(dayStart) ?? 0 : 0,
       quota_cycle_mode: 'day',
@@ -429,16 +429,32 @@ export function registerQuotaRoutes(app: FastifyInstance, deps: AdminContext): v
   })
   app.post('/admin/redeem-codes', async (req, reply) => {
     if (!(await guard(req, reply))) return
-    const b = (req.body ?? {}) as { count?: number; plan_id?: number; batch_no?: string }
+    const b = (req.body ?? {}) as {
+      count?: number; plan_id?: number; duration_days?: number; note?: string; batch_no?: string
+    }
     const plan = stores.plans?.byId(b.plan_id ?? 0)
     if (!plan) {
       reply.code(400).send(fail(config.errorCode, '套餐不存在'))
       return
     }
+    const durationDays = Math.max(0, Math.floor(Number(b.duration_days) || 0))
     const created = stores.quotaExtra?.createRedeemCodes({
-      count: b.count ?? 1, planId: plan.id, planName: plan.name, ...(b.batch_no ? { batchNo: b.batch_no } : {}),
+      count: b.count ?? 1,
+      planId: plan.id,
+      planName: plan.name,
+      durationDays,
+      ...(b.note ? { note: b.note } : {}),
+      ...(b.batch_no ? { batchNo: b.batch_no } : {}),
+    }) ?? []
+    return ok({
+      codes: created.map((r) => r.code),
+      batch_no: created[0]?.batch_no ?? b.batch_no ?? '',
+      plan_id: plan.id,
+      plan_name: plan.name,
+      duration_days: durationDays,
+      note: (b.note ?? '').trim(),
+      count: created.length,
     })
-    return ok(created ?? [])
   })
   app.post('/admin/redeem-codes/:id/revoke', async (req, reply) => {
     if (!(await guard(req, reply))) return
@@ -470,7 +486,11 @@ export function registerQuotaRoutes(app: FastifyInstance, deps: AdminContext): v
     const user = stores.users?.byId(id.userId)
     try {
       const r = stores.quotaExtra?.redeem({ code: b.code, userId: id.userId, username: user?.username ?? '' })
-      return ok({ plan: r?.plan ?? null })
+      return ok({
+        plan: r?.plan ?? null,
+        plan_name: r?.plan_name ?? r?.plan?.name ?? '',
+        expire_at: r?.expire_at ?? null,
+      })
     } catch (e) {
       reply.code(400).send(fail(config.errorCode, e instanceof Error ? e.message : '兑换失败'))
     }

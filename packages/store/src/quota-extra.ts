@@ -1,6 +1,6 @@
 // 额度域的三块延伸：套餐级限速覆盖、额度转移、卡密兑换。
 // 都与主表同库同事务——转移/兑换是"要么全成要么不动"的多行改动，不许两个入口各写一半。
-import { randomBytes } from 'node:crypto'
+import { randomInt } from 'node:crypto'
 import { type Database, nowIso, type SqlValue } from './sqlite.ts'
 import type { DbQuota } from './quota.ts'
 
@@ -55,10 +55,26 @@ export type RedeemRow = {
   batch_no: string
   plan_id: number
   plan_name: string
+  duration_days: number
+  note: string
   status: number
   created_at: string
   used_at: string | null
   used_by: number | null
+  used_by_name?: string | null
+}
+
+const REDEEM_CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+
+/** 卡密格式固定 XXXX-XXXX-XXXX-XXXX（大写字母/数字） */
+export function generateRedeemCode(): string {
+  const groups: string[] = []
+  for (let g = 0; g < 4; g++) {
+    let part = ''
+    for (let i = 0; i < 4; i++) part += REDEEM_CODE_ALPHABET[randomInt(REDEEM_CODE_ALPHABET.length)]
+    groups.push(part)
+  }
+  return groups.join('-')
 }
 
 export class DbQuotaExtra {
@@ -210,16 +226,20 @@ export class DbQuotaExtra {
   }
 
   // ---- 卡密 ----
-  createRedeemCodes(input: { count: number; planId: number; planName: string; batchNo?: string }): RedeemRow[] {
+  createRedeemCodes(input: { count: number; planId: number; planName: string; durationDays?: number; note?: string; batchNo?: string }): RedeemRow[] {
     const batch = input.batchNo ?? `B${Date.now().toString(36).toUpperCase()}`
+    const durationDays = Math.max(0, Math.floor(Number(input.durationDays) || 0))
+    const note = (input.note ?? '').trim()
     const out: RedeemRow[] = []
     this.db.tx(() => {
       for (let i = 0; i < Math.max(1, Math.min(500, input.count)); i++) {
-        const code = `LP-${randomBytes(6).toString('hex').toUpperCase()}`
+        let code = generateRedeemCode()
+        // 极小概率撞码：查到重复就重抽
+        while (this.db.get<{ id: number }>('SELECT id FROM redeem_codes WHERE code = ?', code)) code = generateRedeemCode()
         const now = nowIso()
         const { lastInsertRowid } = this.db.run(
-          'INSERT INTO redeem_codes (code, batch_no, plan_id, plan_name, status, created_at) VALUES (?,?,?,?,1,?)',
-          code, batch, input.planId, input.planName, now,
+          'INSERT INTO redeem_codes (code, batch_no, plan_id, plan_name, duration_days, note, status, created_at) VALUES (?,?,?,?,?,?,1,?)',
+          code, batch, input.planId, input.planName, durationDays, note, now,
         )
         out.push(this.db.get<RedeemRow>('SELECT * FROM redeem_codes WHERE id = ?', lastInsertRowid)!)
       }
@@ -235,15 +255,16 @@ export class DbQuotaExtra {
   } {
     const where: string[] = []
     const params: SqlValue[] = []
-    if (q.batchNo) { where.push('batch_no = ?'); params.push(q.batchNo) }
-    if (q.status === 'unused') where.push('status = 1')
-    if (q.status === 'used') where.push('status = 2')
-    if (q.status === 'revoked') where.push('status = 0')
-    if (q.planId) { where.push('plan_id = ?'); params.push(q.planId) }
+    if (q.batchNo) { where.push('r.batch_no = ?'); params.push(q.batchNo) }
+    const status = q.status === 'unused' ? '1' : q.status === 'used' ? '2' : q.status === 'revoked' ? '0' : q.status
+    if (status === '1' || status === '2' || status === '0') { where.push('r.status = ?'); params.push(Number(status)) }
+    if (q.planId) { where.push('r.plan_id = ?'); params.push(q.planId) }
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : ''
-    const total = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM redeem_codes ${clause}`, ...params)?.n ?? 0
+    const total = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM redeem_codes r ${clause}`, ...params)?.n ?? 0
     const list = this.db.all<RedeemRow>(
-      `SELECT * FROM redeem_codes ${clause} ORDER BY id DESC LIMIT ? OFFSET ?`,
+      `SELECT r.*, u.username AS used_by_name FROM redeem_codes r
+         LEFT JOIN users u ON u.id = r.used_by
+       ${clause} ORDER BY r.id DESC LIMIT ? OFFSET ?`,
       ...params, q.pageSize, (q.page - 1) * q.pageSize,
     )
     return { total, page: q.page, page_size: q.pageSize, list }
@@ -265,17 +286,33 @@ export class DbQuotaExtra {
     return this.db.run('UPDATE redeem_codes SET status = 0 WHERE batch_no = ? AND status = 1', batchNo).changes
   }
 
-  /** 兑换：核销 + 换套餐在一个事务里；重复兑换被 status 条件挡住 */
-  redeem(input: { code: string; userId: number; username: string }): { plan: { id: number; name: string; code: string } } {
+  /** 兑换：核销 + 换套餐/叠加时长在一个事务里；重复兑换被 status 条件挡住 */
+  redeem(input: { code: string; userId: number; username: string }): {
+    plan: { id: number; name: string; code: string }
+    plan_name: string
+    expire_at: string | null
+  } {
     return this.db.tx(() => {
-      const row = this.db.get<RedeemRow>('SELECT * FROM redeem_codes WHERE code = ?', input.code.trim().toUpperCase())
+      const code = input.code.trim().toUpperCase()
+      const row = this.db.get<RedeemRow>('SELECT * FROM redeem_codes WHERE code = ?', code)
       if (!row) throw new Error('卡密不存在')
       if (row.status !== 1) throw new Error('卡密已被使用或作废')
-      this.db.run('UPDATE redeem_codes SET status = 2, used_at = ?, used_by = ? WHERE id = ?', nowIso(), input.userId, row.id)
-      this.quota.setPlan(input.userId, row.plan_id)
       const plan = this.db.get<{ id: number; name: string; code: string }>('SELECT id, name, code FROM plans WHERE id = ?', row.plan_id)
       if (!plan) throw new Error('卡密绑定的套餐已不存在')
-      return { plan }
+      this.db.run('UPDATE redeem_codes SET status = 2, used_at = ?, used_by = ? WHERE id = ?', nowIso(), input.userId, row.id)
+      const current = this.quota.planState(input.userId)
+      const nowMs = Date.now()
+      const durationMs = Math.max(0, Number(row.duration_days) || 0) * 86_400_000
+      let expireAt: string | null = null
+      if (durationMs > 0) {
+        // 同套餐续费从现有未到期时间往后叠；换套餐从现在起算
+        const samePlan = current.planId === plan.id
+        const curExpireMs = current.expireAt ? Date.parse(current.expireAt) : Number.NaN
+        const baseMs = samePlan && Number.isFinite(curExpireMs) && curExpireMs > nowMs ? curExpireMs : nowMs
+        expireAt = new Date(baseMs + durationMs).toISOString()
+      }
+      this.quota.setPlan(input.userId, plan.id, expireAt)
+      return { plan, plan_name: plan.name, expire_at: expireAt }
     })
   }
 }
