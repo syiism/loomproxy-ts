@@ -48,6 +48,7 @@ host 扫这个目录，没有打包/依赖同步步骤；运行时 SDK 由宿主
 
 ```bash
 pnpm install
+pnpm run build        # 类型检查 + 构建面板（产物 web/dist；后端直接由 Node 运行 TS，无需编译）
 pnpm run check        # = 分层 + tsc + 面板构建 + 面板契约 + 全部用例
 # 探针：GET /health   （裸对象 {app,status}）；面板在根路径 /（/panel 已退役，301 到同名干净路径）
 pnpm run check:layers # 只看依赖方向（顺带断言树里没有 Go 代码）

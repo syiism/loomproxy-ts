@@ -9,6 +9,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
+    "build": "pnpm run check:types && pnpm run check:web",
     "check": "pnpm run check:layers && pnpm run check:dicts && pnpm run check:types && pnpm run check:web && pnpm run check:web-contract && pnpm run test",
     "check:dicts": "node tools/gen-static-dicts.mjs --check",
     "gen:dicts": "node tools/gen-static-dicts.mjs",
