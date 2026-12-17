@@ -163,6 +163,7 @@ CREATE TABLE IF NOT EXISTS quota_costs (
   interval INTEGER NOT NULL DEFAULT 0,
   limit_count INTEGER NOT NULL DEFAULT 0,
   window_sec INTEGER NOT NULL DEFAULT 60,
+  auth_mode TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   UNIQUE (group_code, "interface")
@@ -336,6 +337,7 @@ export class SqliteDb implements Database {
     this.ensureColumn('redeem_codes', 'note', "TEXT NOT NULL DEFAULT ''")
     this.ensureColumn('plans', 'level', 'INTEGER NOT NULL DEFAULT 0')
     this.ensureColumn('plans', 'role_id', 'INTEGER NOT NULL DEFAULT 0')
+    this.ensureColumn('quota_costs', 'auth_mode', "TEXT NOT NULL DEFAULT ''")
     // SDK 1 老库的转移表补 Go 列（旧 username/operator/deleted_at 留着不用，无数据丢失）
     this.ensureColumn('quota_transfer_logs', 'operator_id', 'INTEGER NOT NULL DEFAULT 0')
     this.ensureColumn('quota_transfer_logs', 'via', "TEXT NOT NULL DEFAULT 'self'")

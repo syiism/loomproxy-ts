@@ -49,18 +49,52 @@ export function costGroupOf(kind: ExtensionKind, resourceId: string): string {
   return kind === 'source' ? resourceId : `service:${resourceId}`
 }
 
-export function readSetting(settings: SettingsStore | undefined, key: string): string {
-  return settings ? settings.get(key) : ''
-}
-
-export function ensureSetting(settings: SettingsStore | undefined, key: string, type: 'string' | 'bool' | 'number' = 'string', def = ''): void {
-  if (!settings) throw new Error('设置存储未接')
-  settings.register([{ key, type, default: def, description: '平台治理策略覆写（自动登记）' }])
-}
-
-function authOverrideOf(settings: SettingsStore | undefined, opId: string): AuthMode | undefined {
-  const raw = readSetting(settings, `operation_auth:${opId}`).trim()
+/** 操作治理唯一事实源是 quota_costs 行：auth_mode 空串 = 走平台默认 */
+function authModeFromRow(row: { auth_mode?: string } | undefined): AuthMode | undefined {
+  const raw = (row?.auth_mode ?? '').trim()
   return (AUTH_MODES as readonly string[]).includes(raw) ? (raw as AuthMode) : undefined
+}
+
+/** 启动迁移：把旧版 operation_enabled:* / operation_auth:* settings 键折叠进 quota_costs 并删除旧键 */
+export function migrateLegacyOperationSettings(
+  settings: SettingsStore | undefined,
+  quota: DbQuota | undefined,
+): number {
+  if (!settings || !quota) return 0
+  const ENABLED_PREFIX = 'operation_enabled:'
+  const AUTH_PREFIX = 'operation_auth:'
+  let moved = 0
+  for (const row of settings.list()) {
+    const isEnabled = row.key.startsWith(ENABLED_PREFIX)
+    const isAuth = row.key.startsWith(AUTH_PREFIX)
+    if (!isEnabled && !isAuth) continue
+    const opId = row.key.slice((isEnabled ? ENABLED_PREFIX : AUTH_PREFIX).length)
+    const parsed = parseOperationId(opId)
+    if (!parsed) continue
+    const group = costGroupOf(parsed.kind, parsed.resourceId)
+    const cur = quota.costOf(group, parsed.action)
+    const next = {
+      group_code: group,
+      interface: parsed.action,
+      cost: cur?.cost ?? 0,
+      status: cur?.status ?? 1,
+      interval: cur?.interval ?? 0,
+      limit_count: cur?.limit_count ?? 0,
+      window_sec: cur?.window_sec ?? 60,
+      auth_mode: cur?.auth_mode ?? '',
+    }
+    if (isEnabled) {
+      const raw = row.value.trim()
+      if (raw !== '') next.status = raw === 'true' ? 1 : 0
+    } else {
+      const raw = row.value.trim()
+      if ((AUTH_MODES as readonly string[]).includes(raw)) next.auth_mode = raw
+    }
+    quota.upsertCost(next)
+    settings.remove?.(row.key)
+    moved++
+  }
+  return moved
 }
 
 function rateFromRow(row: { interval?: number; limit_count?: number; window_sec?: number } | undefined) {
@@ -93,11 +127,10 @@ export function resolveEffectivePolicy(deps: PolicyDeps, opId: string): Effectiv
     const row = deps.quota?.costOf(group, action)
     const ds = deps.dataSources?.get(resourceId)
     const resourceEnabled = ds ? ds.status === 1 : true
-    const overrideEnabled = readSetting(deps.settings, `operation_enabled:${opId}`).trim()
-    const opEnabled = overrideEnabled !== '' ? overrideEnabled === 'true' : (row ? row.status === 1 : true)
+    const opEnabled = row ? row.status === 1 : true
     const entryActive = entry.state === 'active'
     const enabled = resourceEnabled && opEnabled && entryActive
-    const authOverride = authOverrideOf(deps.settings, opId)
+    const authOverride = authModeFromRow(row)
     const defaultAuth: AuthMode = deps.config.authEnabled ? 'credential' : 'none'
     const spec = deps.quotaExtra?.rateSpecFor(null, group, action) ?? {}
     const rowRate = rateFromRow(row)
@@ -117,7 +150,7 @@ export function resolveEffectivePolicy(deps: PolicyDeps, opId: string): Effectiv
       kind,
       profile: 'legacy-source',
       enabled,
-      enabled_origin: !resourceEnabled || !entryActive ? 'resource' : overrideEnabled !== '' ? 'operation' : row ? 'operation' : 'platform',
+      enabled_origin: !resourceEnabled || !entryActive ? 'resource' : row ? 'operation' : 'platform',
       auth: authOverride ? { mode: authOverride, origin: 'operation' } : { mode: defaultAuth, origin: 'platform' },
       cost: { value: row?.cost ?? 0, origin: row ? 'operation' : 'platform' },
       rate,
@@ -133,16 +166,14 @@ export function resolveEffectivePolicy(deps: PolicyDeps, opId: string): Effectiv
   const profile: OperationProfile = op.profile ?? (resourceId === 'comment' ? 'legacy-comment' : 'canonical')
   const group = costGroupOf('service', resourceId)
   const row = deps.quota?.costOf(group, action)
-  const overrideEnabled = readSetting(deps.settings, `operation_enabled:${opId}`).trim()
   const rowEnabled = row ? row.status === 1 : true
-  const opEnabled = overrideEnabled !== '' ? overrideEnabled === 'true' : rowEnabled
   const svcEnabled = svc.state === 'active'
   const legacy = profile === 'legacy-comment'
-  const enabled = opEnabled && svcEnabled && svc.ready
+  const enabled = rowEnabled && svcEnabled && svc.ready
   const enabledOrigin: EffectiveOperationPolicy['enabled_origin'] =
-    overrideEnabled !== '' || row ? 'operation' : svc.state !== 'active' || !svc.ready ? 'resource' : 'platform'
+    row ? 'operation' : svc.state !== 'active' || !svc.ready ? 'resource' : 'platform'
 
-  const authOverride = authOverrideOf(deps.settings, opId)
+  const authOverride = authModeFromRow(row)
   let authMode: AuthMode
   let authOrigin: EffectiveOperationPolicy['auth']['origin']
   if (authOverride) {
@@ -198,7 +229,7 @@ function ensureCostRow(
   group: string,
   iface: string,
   current?: EffectiveOperationPolicy,
-): { cost: number; status: number; interval: number; limit_count: number; window_sec: number } {
+): { cost: number; status: number; interval: number; limit_count: number; window_sec: number; auth_mode: string } {
   const quota = deps.quota
   if (!quota) throw new Error('额度存储未接')
   const cur = quota.costOf(group, iface)
@@ -209,12 +240,13 @@ function ensureCostRow(
       interval: cur.interval,
       limit_count: cur.limit_count,
       window_sec: cur.window_sec,
+      auth_mode: cur.auth_mode ?? '',
     }
   }
   // 首次为该操作建策略行时，把当前生效的默认档快照下来（如评论旧默认 30 次/分），
   // 之后该操作独立演化，不再被别的操作或全局兼容设置串改。
   // 新策略行的启停只由操作自身配置决定，不继承资源/扩展当前未就绪导致的 enabled=false
-  const row = { cost: current?.cost.value ?? 0, status: 1, interval: 0, limit_count: 0, window_sec: 60 }
+  const row = { cost: current?.cost.value ?? 0, status: 1, interval: 0, limit_count: 0, window_sec: 60, auth_mode: '' }
   if (current?.rate.mode === 'window') {
     row.limit_count = current.rate.count
     row.window_sec = Math.max(1, Math.round(current.rate.window_ms / 1000))
@@ -242,30 +274,23 @@ export function updateOperationPolicy(deps: PolicyDeps, opId: string, patch: Ope
   if (!parsed) throw Object.assign(new Error(`非法操作标识：${opId}`), { statusCode: 400 })
   const current = resolveEffectivePolicy(deps, opId)
   if (!current) throw Object.assign(new Error(`操作不存在：${opId}`), { statusCode: 404 })
-  if (!deps.settings) throw Object.assign(new Error('设置存储未接'), { statusCode: 501 })
   if (!deps.quota) throw Object.assign(new Error('额度存储未接'), { statusCode: 501 })
 
   const { kind, resourceId, action } = parsed
   const group = costGroupOf(kind, resourceId)
-
-  if (patch.enabled !== undefined) {
-    ensureSetting(deps.settings, `operation_enabled:${opId}`, 'bool', 'true')
-    deps.settings.set(`operation_enabled:${opId}`, patch.enabled ? 'true' : 'false')
-  }
 
   const authRaw = typeof patch.auth === 'string' ? patch.auth : patch.auth?.mode ?? patch.auth_mode
   if (authRaw !== undefined) {
     if (!(AUTH_MODES as readonly string[]).includes(authRaw)) {
       throw Object.assign(new Error(`非法鉴权模式：${authRaw}`), { statusCode: 400 })
     }
-    ensureSetting(deps.settings, `operation_auth:${opId}`, 'string', authRaw)
-    deps.settings.set(`operation_auth:${opId}`, authRaw)
   }
 
   const row = ensureCostRow(deps, group, action, current)
-  let changed = Boolean(patch.enabled !== undefined || patch.cost !== undefined || patch.status !== undefined || patch.interval !== undefined || patch.limit_count !== undefined || patch.window_sec !== undefined || patch.rate !== undefined)
+  let changed = Boolean(patch.enabled !== undefined || patch.cost !== undefined || patch.status !== undefined || patch.interval !== undefined || patch.limit_count !== undefined || patch.window_sec !== undefined || patch.rate !== undefined || authRaw !== undefined)
   if (patch.enabled !== undefined) row.status = patch.enabled ? 1 : 0
   if (patch.status !== undefined) row.status = patch.status === 0 ? 0 : 1
+  if (authRaw !== undefined) row.auth_mode = authRaw
   if (patch.cost !== undefined) {
     if (!Number.isFinite(patch.cost) || patch.cost < 0) throw Object.assign(new Error('cost 必须是非负数字'), { statusCode: 400 })
     row.cost = Math.trunc(patch.cost)

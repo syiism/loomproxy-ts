@@ -20,6 +20,8 @@ export interface SettingsStore {
   rawValues?(): Record<string, string>
   /** 敏感键：读接口回空串，写侧留空 = 保持原值 */
   sensitiveKeys(): string[]
+  /** 删除一个设置键（退役/迁移旧键用）；实现可省略 */
+  remove?(key: string): boolean
 }
 
 type Options = { filePath?: string }
@@ -116,5 +118,12 @@ export class InMemorySettings implements SettingsStore {
 
   sensitiveKeys(): string[] {
     return [...this.sensitive]
+  }
+
+  remove(key: string): boolean {
+    const had = this.rows.delete(key)
+    this.sensitive.delete(key)
+    if (had) this.persist()
+    return had
   }
 }

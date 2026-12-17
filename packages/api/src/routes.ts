@@ -9,6 +9,7 @@ import { registerAdminRoutes } from './admin/index.ts'
 import { registerAuthRoutes } from './routes-auth.ts'
 import { registerControlRoutes as registerSourceRoutes } from './routes-control.ts'
 import type { ApiStores } from './stores.ts'
+import { migrateLegacyOperationSettings } from './policy.ts'
 
 export type RouteDeps = {
   config: Config
@@ -62,6 +63,8 @@ export function registerControlRoutes(app: FastifyInstance, deps: RouteDeps): vo
     ...(deps.pools ? { pools: deps.pools } : {}),
     ...(deps.verification ? { verification: deps.verification } : {}),
   }
+  // 操作治理统一落在 quota_costs 行；旧库的 operation_enabled/auth settings 键在启动时折叠迁移并清理
+  migrateLegacyOperationSettings(stores.settings, stores.quota)
   registerSourceRoutes(app, { config: deps.config, host: deps.host, dataSources: deps.dataSources, stores })
   registerAuthRoutes(app, { config: deps.config, stores })
   registerAdminRoutes(app, {

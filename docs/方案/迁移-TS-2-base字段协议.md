@@ -303,7 +303,8 @@ Kind   = "" | "burn_wall_clock" | "spread"
 
 额度侧落库（本分支新增，Go 版同名表）：`quota_limits(plan_id, scope, target, "limit")`、
 `user_quota_overrides`、`quota_usage_logs(user_id, username, group_code, interface, cost, created_at)`、
-`quota_costs(group_code, interface, cost, status, interval, limit_count, window_sec)`。
+`quota_costs(group_code, interface, cost, status, interval, limit_count, window_sec, auth_mode)`。
+操作治理的唯一事实源就是这一行：启停看 `status`，鉴权看 `auth_mode`（空串=平台默认），不再写 `system_settings` 的 `operation_enabled:*` / `operation_auth:*`；旧库这两个前缀的设置键在启动时自动折叠进 `quota_costs` 并删除。
 
 落库字段（`api_call_logs`）：`username, ip, source, action, status, in_band_error,
 in_band_reason, in_band_code, latency_ms, created_at, keyword, book_name, chapter_title,

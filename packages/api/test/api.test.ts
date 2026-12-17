@@ -28,7 +28,7 @@ import {
 } from '@loomproxy/store'
 import { SourceHost } from '@loomproxy/source-host'
 import type { CommentService } from '@loomproxy/comment'
-import { buildServer, signToken, TOKEN_COOKIE } from '../src/index.ts'
+import { buildServer, migrateLegacyOperationSettings, signToken, TOKEN_COOKIE } from '../src/index.ts'
 import { RateLimiter } from '@loomproxy/gate'
 
 const SECRET = 'test-secret-0123456789abcdef0123456789'
@@ -1789,20 +1789,39 @@ test('分组：列表回 {groups, ungrouped_count}（面板读 res.groups）+ �
   }
 })
 
+test('旧设置 operation_auth / operation_enabled 启动迁移进 quota_costs 并清理', () => {
+  const db = new SqliteDb(':memory:')
+  db.migrate()
+  const settings = new DbSettings(db)
+  const quota = new DbQuota(db)
+  settings.register([
+    { key: 'operation_enabled:source.demo_one.search', type: 'bool', default: 'true', description: '' },
+    { key: 'operation_auth:service.comment.bubbles', type: 'string', default: '', description: '' },
+  ])
+  settings.set('operation_enabled:source.demo_one.search', 'false')
+  settings.set('operation_auth:service.comment.bubbles', 'none')
+  assert.equal(migrateLegacyOperationSettings(settings, quota), 2)
+  assert.equal(quota.costOf('demo_one', 'search')?.status, 0)
+  assert.equal(quota.costOf('service:comment', 'bubbles')?.auth_mode, 'none')
+  assert.equal(settings.list().some((r) => r.key.startsWith('operation_')), false, '迁移后旧 settings 键必须删除')
+})
+
 test('评论服务端点：鉴权开关、信封形状与参数校验', async () => {
-  const { app, root, settings } = await makeApp()
+  const { app, root, settings, quota } = await makeApp()
   try {
     const anonymous = await app.inject({ method: 'GET', url: '/api/paragraph/bubbles?book_id=b&item_id=c' })
     assert.equal(anonymous.statusCode, 401)
     assert.equal(settings.list().some((r) => r.key.startsWith('fq_comment_')), false, 'fq_comment_* 旧设置应已退役')
 
-    // 评论鉴权改由统一操作治理（auth_mode=none）控制；匿名可读但限频与黑名单仍在
+    // 评论鉴权改由统一操作治理（quota_costs.auth_mode=none）控制；匿名可读但限频与黑名单仍在
     const AH = { authorization: `Bearer ${adminToken()}`, 'content-type': 'application/json' }
     const allowAnon = await app.inject({
       method: 'PATCH', url: '/admin/operations/service.comment.bubbles',
       headers: AH, payload: { auth: 'none' },
     })
     assert.equal(allowAnon.statusCode, 200)
+    assert.equal(quota.costOf('service:comment', 'bubbles')?.auth_mode, 'none')
+    assert.equal(settings.list().some((r) => r.key.startsWith('operation_')), false, '操作治理不再写入 settings')
     const open = await app.inject({ method: 'GET', url: '/api/paragraph/bubbles?book_id=b&item_id=c' })
     assert.equal(open.statusCode, 200)
     const restoreAuth = await app.inject({
@@ -1810,6 +1829,7 @@ test('评论服务端点：鉴权开关、信封形状与参数校验', async ()
       headers: AH, payload: { auth: 'session' },
     })
     assert.equal(restoreAuth.statusCode, 200)
+    assert.equal(quota.costOf('service:comment', 'bubbles')?.auth_mode, 'session')
 
     const H = { authorization: `Bearer ${userToken()}` }
     const bubbles = await app.inject({ method: 'GET', url: '/api/paragraph/bubbles?book_id=b&item_id=c', headers: H })

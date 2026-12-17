@@ -12,6 +12,7 @@ export type CostRow = {
   interval: number
   limit_count: number
   window_sec: number
+  auth_mode: string
 }
 export type UsageRow = { id: number; user_id: number; username: string; group_code: string; interface: string; cost: number; created_at: string }
 
@@ -298,20 +299,21 @@ export class DbQuota {
     return this.db.get<CostRow>('SELECT * FROM quota_costs WHERE group_code = ? AND "interface" = ?', source, action)
   }
 
-  upsertCost(input: { group_code: string; interface: string; cost: number; status?: number; interval?: number; limit_count?: number; window_sec?: number }): void {
+  upsertCost(input: { group_code: string; interface: string; cost: number; status?: number; interval?: number; limit_count?: number; window_sec?: number; auth_mode?: string }): void {
     const now = nowIso()
     this.db.run(
-      `INSERT INTO quota_costs (group_code, "interface", cost, status, interval, limit_count, window_sec, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?)
+      `INSERT INTO quota_costs (group_code, "interface", cost, status, interval, limit_count, window_sec, auth_mode, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(group_code, "interface") DO UPDATE SET
          cost = excluded.cost, status = excluded.status, interval = excluded.interval,
-         limit_count = excluded.limit_count, window_sec = excluded.window_sec, updated_at = excluded.updated_at`,
+         limit_count = excluded.limit_count, window_sec = excluded.window_sec, auth_mode = excluded.auth_mode,
+         updated_at = excluded.updated_at`,
       input.group_code, input.interface, input.cost, input.status ?? 1, input.interval ?? 0,
-      input.limit_count ?? 0, input.window_sec ?? 60, now, now,
+      input.limit_count ?? 0, input.window_sec ?? 60, input.auth_mode ?? '', now, now,
     )
   }
 
-  updateCost(id: number, patch: { cost?: number; status?: number; interval?: number; limit_count?: number; window_sec?: number }): void {
+  updateCost(id: number, patch: { cost?: number; status?: number; interval?: number; limit_count?: number; window_sec?: number; auth_mode?: string }): void {
     const sets: string[] = []
     const params: SqlValue[] = []
     for (const [k, v] of Object.entries(patch)) {
