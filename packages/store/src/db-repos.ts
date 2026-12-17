@@ -63,7 +63,7 @@ type UserRow = {
   deleted_at: string | null
 }
 
-type PlanRow = { id: number; name: string; code: string; description: string; status: number; is_default: number; created_at: string }
+type PlanRow = { id: number; name: string; code: string; description: string; status: number; level: number; role_id: number; is_default: number; created_at: string }
 
 export interface SessionStore {
   create(userId: number, jti: string, expiresAt: string, ip: string, userAgent: string): void
@@ -205,7 +205,9 @@ export class DbUsers implements UserStore {
   private planOf(planId: number | null): PlanView | null {
     if (planId === null) return null
     const p = this.db.get<PlanRow>('SELECT * FROM plans WHERE id = ?', planId)
-    return p ? { id: p.id, name: p.name, code: p.code, description: p.description } : null
+    return p
+      ? { id: p.id, name: p.name, code: p.code, description: p.description, status: p.status, level: p.level ?? 0, role_id: p.role_id ?? 0 }
+      : null
   }
 
   view(row: UserRow): UserView {
@@ -437,9 +439,10 @@ export class DbRoles implements RoleStore {
 
 export interface PlanStore {
   list(): PlanView[]
+  listAll(): PlanView[]
   byId(id: number): PlanView | undefined
-  create(input: { name: string; code?: string; description?: string }): PlanView
-  update(id: number, patch: { name?: string; description?: string; status?: number }): PlanView | undefined
+  create(input: { name: string; code?: string; description?: string; status?: number; level?: number; roleId?: number }): PlanView
+  update(id: number, patch: { name?: string; description?: string; status?: number; level?: number; roleId?: number }): PlanView | undefined
   remove(id: number): boolean
 }
 
@@ -451,28 +454,44 @@ export class DbPlans implements PlanStore {
   }
 
   list(): PlanView[] {
-    return this.db.all<PlanView>('SELECT id, name, code, description FROM plans WHERE status = 1 ORDER BY id')
+    return this.db.all<PlanView>('SELECT id, name, code, description, status, level, role_id FROM plans WHERE status = 1 ORDER BY id')
+  }
+
+  listAll(): PlanView[] {
+    return this.db.all<PlanView>('SELECT id, name, code, description, status, level, role_id FROM plans ORDER BY id')
   }
 
   byId(id: number): PlanView | undefined {
-    return this.db.get<PlanView>('SELECT id, name, code, description FROM plans WHERE id = ?', id)
+    return this.db.get<PlanView>('SELECT id, name, code, description, status, level, role_id FROM plans WHERE id = ?', id)
   }
 
-  create(input: { name: string; code?: string; description?: string }): PlanView {
+  create(input: { name: string; code?: string; description?: string; status?: number; level?: number; roleId?: number }): PlanView {
     const now = nowIso()
+    const status = input.status === 0 ? 0 : 1
+    const level = Number.isFinite(input.level) && Number(input.level) >= 0 ? Math.floor(Number(input.level)) : 0
+    const roleId = Number.isFinite(input.roleId) && Number(input.roleId) >= 0 ? Math.floor(Number(input.roleId)) : 0
+    const code = input.code ?? `plan_${Date.now()}`
     const { lastInsertRowid } = this.db.run(
-      'INSERT INTO plans (name, code, description, status, created_at, updated_at) VALUES (?,?,?,?,?,?)',
-      input.name, input.code ?? `plan_${Date.now()}`, input.description ?? '', 1, now, now,
+      'INSERT INTO plans (name, code, description, status, level, role_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)',
+      input.name, code, input.description ?? '', status, level, roleId, now, now,
     )
-    return { id: lastInsertRowid, name: input.name, code: input.code ?? `plan_${lastInsertRowid}`, description: input.description ?? '' }
+    return { id: lastInsertRowid, name: input.name, code, description: input.description ?? '', status, level, role_id: roleId }
   }
 
-  update(id: number, patch: { name?: string; description?: string; status?: number }): PlanView | undefined {
+  update(id: number, patch: { name?: string; description?: string; status?: number; level?: number; roleId?: number }): PlanView | undefined {
     const sets: string[] = []
     const params: SqlValue[] = []
     if (patch.name !== undefined) { sets.push('name = ?'); params.push(patch.name) }
     if (patch.description !== undefined) { sets.push('description = ?'); params.push(patch.description) }
-    if (patch.status !== undefined) { sets.push('status = ?'); params.push(patch.status) }
+    if (patch.status !== undefined) { sets.push('status = ?'); params.push(patch.status === 0 ? 0 : 1) }
+    if (patch.level !== undefined) {
+      sets.push('level = ?')
+      params.push(Number.isFinite(patch.level) && Number(patch.level) >= 0 ? Math.floor(Number(patch.level)) : 0)
+    }
+    if (patch.roleId !== undefined) {
+      sets.push('role_id = ?')
+      params.push(Number.isFinite(patch.roleId) && Number(patch.roleId) >= 0 ? Math.floor(Number(patch.roleId)) : 0)
+    }
     if (sets.length === 0) return this.byId(id)
     sets.push('updated_at = ?'); params.push(nowIso()); params.push(id)
     this.db.run(`UPDATE plans SET ${sets.join(', ')} WHERE id = ?`, ...params)

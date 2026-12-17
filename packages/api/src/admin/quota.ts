@@ -20,7 +20,7 @@ export function registerQuotaRoutes(app: FastifyInstance, deps: AdminContext): v
     // Go 那边是面板自己再查一遍；这里直接内联，少几趟请求（形状是超集，不改契约）
     const dsStore = deps.dataSources as unknown as { listAll?: () => Array<{ id: number; name: string }> }
     const idByName = new Map((dsStore?.listAll?.() ?? []).map((d) => [d.name, d.id]))
-    const plans = (stores.plans?.list() ?? []).map((p) => {
+    const plans = (stores.plans?.listAll?.() ?? stores.plans?.list() ?? []).map((p) => {
       const limits = stores.quota?.limitsOfPlan(p.id) ?? []
       const ids = limits
         .filter((l) => l.scope === 'source')
@@ -33,18 +33,29 @@ export function registerQuotaRoutes(app: FastifyInstance, deps: AdminContext): v
   })
   app.post('/admin/quotas/plans', async (req, reply) => {
     if (!(await guard(req, reply))) return
-    const b = (req.body ?? {}) as { name?: string; code?: string; description?: string }
+    const b = (req.body ?? {}) as { name?: string; code?: string; description?: string; status?: number; level?: number; role_id?: number }
     if (!b.name) {
       reply.code(400).send(fail(config.errorCode, '缺少套餐名'))
       return
     }
-    return ok(stores.plans?.create({ name: b.name, ...(b.code ? { code: b.code } : {}), ...(b.description ? { description: b.description } : {}) }))
+    return ok(stores.plans?.create({
+      name: b.name,
+      ...(b.code ? { code: b.code } : {}),
+      ...(b.description ? { description: b.description } : {}),
+      ...(b.status !== undefined ? { status: b.status } : {}),
+      ...(b.level !== undefined ? { level: b.level } : {}),
+      ...(b.role_id !== undefined ? { roleId: b.role_id } : {}),
+    }))
   })
   app.patch('/admin/quotas/plans/:id', async (req, reply) => {
     if (!(await guard(req, reply))) return
     const { id } = req.params as { id: string }
-    const b = (req.body ?? {}) as { name?: string; description?: string; status?: number }
-    return ok(stores.plans?.update(Number(id), b) ?? {})
+    const b = (req.body ?? {}) as { name?: string; description?: string; status?: number; level?: number; role_id?: number }
+    const { role_id, ...rest } = b
+    return ok(stores.plans?.update(Number(id), {
+      ...rest,
+      ...(role_id !== undefined ? { roleId: role_id } : {}),
+    }) ?? {})
   })
   app.delete('/admin/quotas/plans/:id', async (req, reply) => {
     if (!(await guard(req, reply))) return

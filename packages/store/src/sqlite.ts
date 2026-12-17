@@ -86,6 +86,8 @@ CREATE TABLE IF NOT EXISTS plans (
   code TEXT UNIQUE,
   description TEXT NOT NULL DEFAULT '',
   status INTEGER NOT NULL DEFAULT 1,
+  level INTEGER NOT NULL DEFAULT 0,
+  role_id INTEGER NOT NULL DEFAULT 0,
   is_default INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -328,6 +330,9 @@ export class SqliteDb implements Database {
     this.ensureColumn('source_groups', 'description', "TEXT NOT NULL DEFAULT ''")
     this.ensureColumn('sessions', 'last_active_at', 'TEXT')
     this.ensureColumn('roles', 'status', 'INTEGER NOT NULL DEFAULT 1')
+    this.ensureColumn('plans', 'status', 'INTEGER NOT NULL DEFAULT 1')
+    this.ensureColumn('plans', 'level', 'INTEGER NOT NULL DEFAULT 0')
+    this.ensureColumn('plans', 'role_id', 'INTEGER NOT NULL DEFAULT 0')
     // SDK 1 老库的转移表补 Go 列（旧 username/operator/deleted_at 留着不用，无数据丢失）
     this.ensureColumn('quota_transfer_logs', 'operator_id', 'INTEGER NOT NULL DEFAULT 0')
     this.ensureColumn('quota_transfer_logs', 'via', "TEXT NOT NULL DEFAULT 'self'")
