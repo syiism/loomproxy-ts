@@ -250,36 +250,43 @@ export class DbCallLogs implements CallLogStore {
   /** 把内存批原子写入 api_call_logs + api_call_stats；失败时保留 pending 以便下次重试 */
   flush(): number {
     if (this.pending.length === 0) return 0
+    // 先摘走当前批：写入期间新到的记录进新的 pending（不会被成功后清空误删）；
+    // 写库失败时把旧批放回新批前面，按原顺序等待下次重试。
     const batch = this.pending
-    this.db.tx(() => {
-      for (const row of batch) {
-        const created = row.created_at
-        this.db.run(
-          `INSERT INTO api_call_logs (username, ip, source, action, status, in_band_error, in_band_reason, in_band_code,
-             latency_ms, created_at, keyword, book_name, chapter_title, book_ident, chapter_ident, media, result_count,
-             content_withheld, plugin_version)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          row.username, row.ip, row.source, row.action, row.status, boolInt(row.in_band_error), row.in_band_reason,
-          row.in_band_code, row.latency_ms, created, row.keyword, row.book_name, row.chapter_title, row.book_ident,
-          row.chapter_ident, row.media_type, row.result_count, boolInt(row.content_withheld), row.plugin_version,
-        )
-        // 聚合表：明细可以不永久留（MONITOR_RETENTION_DAYS），聚合要留下来回答"这个源稳不稳"
-        this.db.run(
-          `INSERT INTO api_call_stats (source, action, total, success, failed, total_latency_ms, max_latency_ms, updated_at)
-           VALUES (?,?,1,?,?,?,?,?)
-           ON CONFLICT(source, action) DO UPDATE SET
-             total = total + 1,
-             success = success + excluded.success,
-             failed = failed + excluded.failed,
-             total_latency_ms = total_latency_ms + excluded.total_latency_ms,
-             max_latency_ms = MAX(max_latency_ms, excluded.max_latency_ms),
-             updated_at = excluded.updated_at`,
-          row.source, row.action, row.status < 400 && !row.in_band_error ? 1 : 0, row.status >= 400 || row.in_band_error ? 1 : 0,
-          row.latency_ms, row.latency_ms, created,
-        )
-      }
-    })
     this.pending = []
+    try {
+      this.db.tx(() => {
+        for (const row of batch) {
+          const created = row.created_at
+          this.db.run(
+            `INSERT INTO api_call_logs (username, ip, source, action, status, in_band_error, in_band_reason, in_band_code,
+               latency_ms, created_at, keyword, book_name, chapter_title, book_ident, chapter_ident, media, result_count,
+               content_withheld, plugin_version)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            row.username, row.ip, row.source, row.action, row.status, boolInt(row.in_band_error), row.in_band_reason,
+            row.in_band_code, row.latency_ms, created, row.keyword, row.book_name, row.chapter_title, row.book_ident,
+            row.chapter_ident, row.media_type, row.result_count, boolInt(row.content_withheld), row.plugin_version,
+          )
+          // 聚合表：明细可以不永久留（MONITOR_RETENTION_DAYS），聚合要留下来回答"这个源稳不稳"
+          this.db.run(
+            `INSERT INTO api_call_stats (source, action, total, success, failed, total_latency_ms, max_latency_ms, updated_at)
+             VALUES (?,?,1,?,?,?,?,?)
+             ON CONFLICT(source, action) DO UPDATE SET
+               total = total + 1,
+               success = success + excluded.success,
+               failed = failed + excluded.failed,
+               total_latency_ms = total_latency_ms + excluded.total_latency_ms,
+               max_latency_ms = MAX(max_latency_ms, excluded.max_latency_ms),
+               updated_at = excluded.updated_at`,
+            row.source, row.action, row.status < 400 && !row.in_band_error ? 1 : 0, row.status >= 400 || row.in_band_error ? 1 : 0,
+            row.latency_ms, row.latency_ms, created,
+          )
+        }
+      })
+    } catch (e) {
+      this.pending = [...batch, ...this.pending]
+      throw e
+    }
     return batch.length
   }
 
