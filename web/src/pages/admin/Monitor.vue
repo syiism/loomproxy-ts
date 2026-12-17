@@ -19,7 +19,7 @@
       </div>
       <div class="flex-1"></div>
       <div class="flex items-center gap-2 flex-wrap">
-        <button @click="load()" class="btn-ghost btn-sm">刷新</button>
+        <button @click="refreshNow" class="btn-ghost btn-sm">刷新</button>
         <button @click="openReport" class="btn-ghost btn-sm">生成报表</button>
         <label class="text-sm text-text-muted flex items-center gap-1.5 cursor-pointer">
           <input type="checkbox" v-model="autoRefresh"> 自动刷新
@@ -157,14 +157,7 @@
               <span v-if="r.username" class="font-medium">{{ r.username }}</span>
               <span v-else class="text-text-muted">匿名</span>
             </td>
-            <td>
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <UiTag :tone="isServiceSource(r.source) ? 'yellow' : 'blue'"
-                       :label="isServiceSource(r.source) ? '服务' : '数据源'" />
-                <span class="text-sm">{{ resourceNameOf(r.source) }}</span>
-              </div>
-              <div class="text-xs font-mono text-text-muted mt-0.5">{{ r.source }}</div>
-            </td>
+            <td class="text-sm">{{ resourceNameOf(r.source) }}</td>
             <td class="font-mono text-xs">{{ actionNameOf(r) }}</td>
             <td class="font-mono text-xs whitespace-nowrap" :style="{ color: statusColor(r.status) }">
               {{ r.status }}<template v-if="r.in_band_error"> <span class="text-pale-red-fg">·带内失败</span><template v-if="inBandDetail(r)"> <span class="text-text-muted">{{ inBandDetail(r) }}</span></template></template>
@@ -228,13 +221,14 @@ const overview = ref({
     service: { total: 0, success: 0, failed: 0, success_rate: 0, items: 0 },
   },
 })
-const autoRefresh = ref(false)
+const autoRefresh = ref(true)
 const resourceOptions = ref([])
 const history = ref([])
 const historyPage = ref(1)
 const historyTotal = ref(0)
 const historyPageSize = 20
 const historyFilter = ref({ source: '', failed: '', username: '', keyword: '' })
+const AUTO_REFRESH_MS = 5000
 let timer = null
 
 const resourceNameMap = computed(() => new Map(resourceOptions.value.map((o) => [o.code, o.name])))
@@ -320,7 +314,7 @@ const load = async (silent) => {
   nextTick(revealObserve)
 }
 
-const loadHistory = async (page) => {
+const loadHistory = async (page = historyPage.value, silent = false) => {
   try {
     const f = historyFilter.value
     const data = await adminApi.getMonitorHistory({
@@ -337,9 +331,25 @@ const loadHistory = async (page) => {
     historyPage.value = data.page || 1
     nextTick(revealObserve)
   } catch (e) {
+    if (silent) return
     historyTotal.value = -1
     toast(e.message, 'error')
   }
+}
+
+const refreshNow = async () => {
+  await load()
+  if (activeTab.value === 'calls') await loadHistory(historyPage.value)
+}
+
+const refreshLive = async () => {
+  await load(true)
+  if (activeTab.value === 'calls') await loadHistory(historyPage.value, true)
+}
+
+const startAutoRefresh = () => {
+  clearInterval(timer)
+  if (autoRefresh.value) timer = setInterval(refreshLive, AUTO_REFRESH_MS)
 }
 
 const resetHistoryFilter = () => {
@@ -362,10 +372,7 @@ watch(range, () => {
 watch(kindFilter, () => {
   if (activeTab.value === 'calls') loadHistory(1)
 })
-watch(autoRefresh, (v) => {
-  clearInterval(timer)
-  if (v) timer = setInterval(() => load(true), 10000)
-})
+watch(autoRefresh, startAutoRefresh)
 
 const loadResourceOptions = async () => {
   try {
@@ -383,6 +390,6 @@ const loadResourceOptions = async () => {
   }
 }
 
-onMounted(() => { load(); loadResourceOptions(); revealObserve() })
+onMounted(() => { load(); loadResourceOptions(); revealObserve(); startAutoRefresh() })
 onUnmounted(() => { clearInterval(timer) })
 </script>
