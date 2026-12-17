@@ -1,11 +1,12 @@
 // 管理面 · 监控域：接口监控、报表、内容维度、公开榜。
 
 import type { FastifyInstance } from 'fastify'
-import { MEDIA, RANK_BOARDS, fail, isValidMedia, isValidSubjectDim, mediaLabel, ok, type RankBoard, type SubjectCoverageRow, type SubjectItem } from '@loomproxy/contract'
+import { MEDIA, RANK_BOARDS, fail, isValidMedia, isValidSubjectDim, mediaLabel, ok, type RankBoard, type SubjectCoverageRow, type SubjectDim, type SubjectItem } from '@loomproxy/contract'
 import { clampPage, clampPageSize } from '@loomproxy/kernel'
 import { resolveIdentity } from '../auth.ts'
 import { displayName, rankPublicSet, windowSince } from './shared.ts'
 import type { AdminContext } from './shared.ts'
+import { renderMonitorReport } from './monitor-report.ts'
 
 const MONITOR_RANGES: Record<string, number> = {
   '1h': 3_600_000,
@@ -57,6 +58,121 @@ function recentCalls(stores: AdminContext['stores']): Array<Record<string, unkno
   }))
 }
 
+export type MonitorItem = {
+  source: string
+  action: string
+  kind: 'source' | 'service'
+  resource: string
+  resource_id: string
+  resource_name: string
+  action_name: string
+  method: string
+  path: string
+  total: number
+  success: number
+  failed: number
+  in_band_failed: number
+  success_rate: number
+  avg_latency_ms: number
+  max_latency_ms: number
+  lifetime: number
+  last_called_at: string | null
+}
+
+export type MonitorKindSummary = {
+  total: number
+  success: number
+  failed: number
+  success_rate: number
+  items: number
+}
+
+/** 汇总指定时间窗口内的数据源 + 服务接口调用（/admin/monitor 与 report.html 共用） */
+function collectMonitor(deps: AdminContext, since: string) {
+  const stores = deps.stores
+  const win = stores.callLogs?.windowStats?.(since) ?? []
+  const stats = (stores.callLogs as unknown as { stats?: () => Array<Record<string, unknown>> })?.stats?.() ?? []
+  const num = (v: unknown) => Number(v ?? 0)
+  const lifetimeByKey = new Map<string, number>()
+  let lifetimeTotal = 0
+  for (const r of stats) {
+    const t = num(r['total'])
+    lifetimeByKey.set(`${r['source']}/${r['action']}`, t)
+    lifetimeTotal += t
+  }
+  const dataSources = (
+    (deps.dataSources as unknown as { listAll?(): Array<{ name: string; display_name: string }> } | undefined)?.listAll?.()
+    ?? (stores.dataSources as unknown as { listAll?(): Array<{ name: string; display_name: string }> } | undefined)?.listAll?.()
+    ?? []
+  )
+  const dsNames = new Map(dataSources.map((d) => [d.name, d.display_name || d.name]))
+  const serviceMeta = (source: string) => {
+    if (!source.startsWith('service:')) return undefined
+    const id = source.slice('service:'.length)
+    const svc = deps.host?.getService(id)
+    return { id, svc }
+  }
+
+  let total = 0, success = 0, totalLatency = 0, maxLatency = 0, inBandFailed = 0
+  const byKind: Record<'source' | 'service', MonitorKindSummary> = {
+    source: { total: 0, success: 0, failed: 0, success_rate: 0, items: 0 },
+    service: { total: 0, success: 0, failed: 0, success_rate: 0, items: 0 },
+  }
+  const items: MonitorItem[] = win.map((r) => {
+    total += r.total
+    success += r.success
+    totalLatency += r.total_latency_ms
+    maxLatency = Math.max(maxLatency, r.max_latency_ms)
+    inBandFailed += r.in_band_failed ?? 0
+    const svc = serviceMeta(r.source)
+    const kind: 'source' | 'service' = svc ? 'service' : 'source'
+    const op = svc?.svc?.operations.find((o) => o.id === r.action)
+    const resourceId = svc ? svc.id : r.source
+    const resourceName = svc ? (svc.svc?.name ?? svc.id) : (dsNames.get(r.source) ?? r.source)
+    const bucket = byKind[kind]
+    bucket.total += r.total
+    bucket.success += r.success
+    bucket.failed += r.failed
+    bucket.items += 1
+    return {
+      source: r.source,
+      action: r.action,
+      kind,
+      resource: `${kind}:${resourceId}`,
+      resource_id: resourceId,
+      resource_name: resourceName,
+      action_name: op?.display || r.action,
+      method: op?.method ?? 'GET',
+      path: op?.path ?? (kind === 'source' ? `/${r.source}/${r.action}` : ''),
+      total: r.total,
+      success: r.success,
+      failed: r.failed,
+      in_band_failed: r.in_band_failed ?? 0,
+      success_rate: r.total > 0 ? (r.success / r.total) * 100 : 0,
+      avg_latency_ms: r.total > 0 ? Math.round(r.total_latency_ms / r.total) : 0,
+      max_latency_ms: r.max_latency_ms,
+      lifetime: lifetimeByKey.get(`${r.source}/${r.action}`) ?? r.total,
+      last_called_at: r.last_called_at || null,
+    }
+  })
+  for (const b of Object.values(byKind)) {
+    b.success_rate = b.total > 0 ? (b.success / b.total) * 100 : 0
+  }
+  const failed = total - success
+  return {
+    total,
+    success,
+    failed,
+    in_band_failed: inBandFailed,
+    success_rate: total > 0 ? (success / total) * 100 : 0,
+    avg_latency_ms: total > 0 ? Math.round(totalLatency / total) : 0,
+    max_latency_ms: maxLatency,
+    lifetime_total: lifetimeTotal,
+    by_kind: byKind,
+    items,
+  }
+}
+
 export function registerMonitorRoutes(app: FastifyInstance, deps: AdminContext): void {
   const { config, stores, guard, unavailable } = deps
 
@@ -65,89 +181,11 @@ export function registerMonitorRoutes(app: FastifyInstance, deps: AdminContext):
     if (!(await guard(req, reply))) return
     const qs = req.query as Record<string, string>
     const { range, since } = monitorRange(qs['range'])
-    const win = stores.callLogs?.windowStats?.(since) ?? []
-    const stats = (stores.callLogs as unknown as { stats?: () => Array<Record<string, unknown>> })?.stats?.() ?? []
-    const num = (v: unknown) => Number(v ?? 0)
-    const lifetimeByKey = new Map<string, number>()
-    let lifetimeTotal = 0
-    for (const r of stats) {
-      const t = num(r['total'])
-      lifetimeByKey.set(`${r['source']}/${r['action']}`, t)
-      lifetimeTotal += t
-    }
-    const dataSources = (
-      (deps.dataSources as unknown as { listAll?(): Array<{ name: string; display_name: string }> } | undefined)?.listAll?.()
-      ?? (stores.dataSources as unknown as { listAll?(): Array<{ name: string; display_name: string }> } | undefined)?.listAll?.()
-      ?? []
-    )
-    const dsNames = new Map(dataSources.map((d) => [d.name, d.display_name || d.name]))
-    const serviceMeta = (source: string) => {
-      if (!source.startsWith('service:')) return undefined
-      const id = source.slice('service:'.length)
-      const svc = deps.host?.getService(id)
-      return { id, svc }
-    }
-
-    let total = 0, success = 0, totalLatency = 0, maxLatency = 0, inBandFailed = 0
-    const byKind = {
-      source: { total: 0, success: 0, failed: 0, success_rate: 0, items: 0 },
-      service: { total: 0, success: 0, failed: 0, success_rate: 0, items: 0 },
-    }
-    const items = win.map((r) => {
-      total += r.total
-      success += r.success
-      totalLatency += r.total_latency_ms
-      maxLatency = Math.max(maxLatency, r.max_latency_ms)
-      inBandFailed += r.in_band_failed ?? 0
-      const svc = serviceMeta(r.source)
-      const kind = svc ? 'service' : 'source'
-      const op = svc?.svc?.operations.find((o) => o.id === r.action)
-      const resourceId = svc ? svc.id : r.source
-      const resourceName = svc ? (svc.svc?.name ?? svc.id) : (dsNames.get(r.source) ?? r.source)
-      const bucket = byKind[kind]
-      bucket.total += r.total
-      bucket.success += r.success
-      bucket.failed += r.failed
-      bucket.items += 1
-      return {
-        source: r.source,
-        action: r.action,
-        kind,
-        resource: `${kind}:${resourceId}`,
-        resource_id: resourceId,
-        resource_name: resourceName,
-        action_name: op?.display || r.action,
-        method: op?.method ?? 'GET',
-        path: op?.path ?? (kind === 'source' ? `/${r.source}/${r.action}` : ''),
-        total: r.total,
-        success: r.success,
-        failed: r.failed,
-        in_band_failed: r.in_band_failed ?? 0,
-        success_rate: r.total > 0 ? (r.success / r.total) * 100 : 0,
-        avg_latency_ms: r.total > 0 ? Math.round(r.total_latency_ms / r.total) : 0,
-        max_latency_ms: r.max_latency_ms,
-        lifetime: lifetimeByKey.get(`${r.source}/${r.action}`) ?? r.total,
-        last_called_at: r.last_called_at || null,
-      }
-    })
-    for (const b of Object.values(byKind)) {
-      b.success_rate = b.total > 0 ? (b.success / b.total) * 100 : 0
-    }
-    const failed = total - success
     return ok({
       started_at: since,
       range,
       since,
-      total,
-      success,
-      failed,
-      in_band_failed: inBandFailed,
-      success_rate: total > 0 ? (success / total) * 100 : 0,
-      avg_latency_ms: total > 0 ? Math.round(totalLatency / total) : 0,
-      max_latency_ms: maxLatency,
-      lifetime_total: lifetimeTotal,
-      by_kind: byKind,
-      items,
+      ...collectMonitor(deps, since),
       recent: recentCalls(stores),
       name_store_persistent: false,
     })
@@ -225,35 +263,39 @@ export function registerMonitorRoutes(app: FastifyInstance, deps: AdminContext):
     return ok({})
   })
 
-  // 服务端现出一份独立报表（内存渲染、不落盘）：运维要能把"这一小时的读数"整页导出/发人
+  // 服务端现出一份独立报表（内存渲染、不落盘）：概览、趋势、接口排行、内容维度都并进这里，
+  // 运维可以整页导出/发人；面板「内容维度」标签退役后数据从这里看。
   app.get('/admin/monitor/report.html', async (req, reply) => {
     if (!(await guard(req, reply))) return
-    const logs = stores.callLogs as unknown as {
-      stats?: () => Array<{ source: string; action: string; total: number; success: number; failed: number; total_latency_ms: number; max_latency_ms: number }>
+    const qs = req.query as Record<string, string>
+    const rawDays = Math.trunc(Number(qs['days'] ?? 7) || 7)
+    const days = rawDays === 1 || rawDays === 7 || rawDays === 30 ? rawDays : 7
+    const since = windowSince(config.tzOffsetHours, days)
+    const summary = collectMonitor(deps, since)
+    const trend = (stores.callLogs as unknown as {
+      trend?: (d: number) => Array<{ day: string; source: string; total: number; success: number; failed: number }>
+    })?.trend?.(days) ?? []
+    const subjects: Record<SubjectDim, SubjectItem[]> = {
+      keyword: stores.callLogs?.subjects({ dim: 'keyword', since, limit: 8 }) ?? [],
+      book: stores.callLogs?.subjects({ dim: 'book', since, limit: 8 }) ?? [],
+      chapter: stores.callLogs?.subjects({ dim: 'chapter', since, limit: 8 }) ?? [],
+      media: stores.callLogs?.subjects({ dim: 'media', since, limit: 8 }) ?? [],
     }
-    const rows = logs?.stats?.() ?? []
-    const total = rows.reduce((n, r) => n + r.total, 0)
-    const failed = rows.reduce((n, r) => n + r.failed, 0)
-    const esc = (v: unknown) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
-    const body = rows
-      .map(
-        (r) =>
-          `<tr><td>${r.source.startsWith('service:') ? '服务' : '数据源'}</td><td>${esc(r.source)}</td><td>${esc(r.action)}</td>` +
-          `<td>${r.total}</td><td>${r.success}</td><td>${r.failed}</td>` +
-          `<td>${r.total ? Math.round(r.total_latency_ms / r.total) : 0}ms</td><td>${r.max_latency_ms}ms</td></tr>`,
-      )
-      .join('')
+    const coverage = stores.callLogs?.coverage({ since }) ?? []
+    const nameCache = stores.nameCache?.stats() ?? { books: 0, chapters: 0 }
+    const html = renderMonitorReport({
+      days,
+      since,
+      generatedAt: new Date().toISOString(),
+      tzOffsetHours: config.tzOffsetHours,
+      summary,
+      trend,
+      subjects,
+      coverage,
+      nameCache,
+    })
     reply.header('content-type', 'text/html; charset=utf-8')
-    return `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<title>LoomProxy 监控报表</title>
-<style>body{font:14px/1.6 -apple-system,"PingFang SC",sans-serif;margin:24px;color:#1f2328}
-table{border-collapse:collapse;font-size:13px}td,th{border-bottom:1px solid #e3e6ea;padding:6px 10px;text-align:left}
-h1{font-size:18px}code{font-family:ui-monospace,Menlo,monospace}</style>
-<h1>LoomProxy 监控报表</h1>
-<p>生成时间 <code>${esc(new Date().toISOString())}</code>　合计 <b>${total}</b> 次调用，失败 <b>${failed}</b> 次。</p>
-<table><thead><tr><th>类型</th><th>资源</th><th>接口</th><th>总数</th><th>成功</th><th>失败</th><th>平均耗时</th><th>最慢</th></tr></thead>
-<tbody>${body || '<tr><td colspan="8">暂无读数</td></tr>'}</tbody></table>
-<p style="color:#6b7280">读数来自 api_call_stats 聚合表（明细可清、聚合留）。</p></html>`
+    return html
   })
 
   app.get('/admin/monitor/trend', async (req, reply) => {

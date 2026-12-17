@@ -182,93 +182,14 @@
       <UiPagination :page="historyPage" :total="historyTotal < 0 ? 0 : historyTotal" :page-size="historyPageSize" @change="loadHistory" />
     </template>
 
-    <!-- 内容维度 -->
-    <template v-else-if="activeTab === 'subjects'">
-      <div class="card reveal mb-8">
-        <div class="flex flex-wrap items-center gap-2 mb-3">
-          <div class="text-sm font-medium flex-1">内容维度榜</div>
-          <div class="flex items-center gap-1">
-            <button v-for="d in DIMS" :key="d.key" @click="switchDim(d.key)"
-                    :class="subjectDim === d.key ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'">
-              {{ d.label }}
-            </button>
-          </div>
-          <select v-model="subjectDays" class="input input-sm w-24" @change="loadSubjects">
-            <option v-for="d in [1, 3, 7, 30]" :key="d" :value="d">近 {{ d }} 天</option>
-          </select>
-          <input v-model="subjectSource" list="subject-source-options" placeholder="数据源"
-                 class="input input-sm w-36 font-mono" @keydown.enter="loadSubjects" @change="loadSubjects">
-        </div>
-        <div v-if="subjectSourceUnknown" class="text-xs mb-3" style="color:rgb(var(--c-pale-yellow-fg))">
-          源码「{{ subjectSource }}」不在数据源清单里：多半已下线或停用。
-        </div>
-        <div v-if="coverage.length" class="mb-4">
-          <div class="text-xs text-text-muted mb-2">
-            内容维度覆盖率（窗口内已落库明细，按 数据源×接口）：哪一格常年不满，先看同行的失败与带内失败。
-          </div>
-          <div class="overflow-x-auto">
-            <UiTable bare>
-              <thead>
-                <tr><th>数据源 / 接口</th><th>明细</th><th v-for="c in COVERAGE_PCT_COLS" :key="c.k">{{ c.label }}</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="(r, i) in coverage" :key="i">
-                  <td class="font-mono text-xs">{{ r.source }} <span class="text-text-muted">/ {{ r.action }}</span></td>
-                  <td class="font-mono text-xs">{{ r.rows }}</td>
-                  <td v-for="m in pctCells(r)" :key="m.k" class="font-mono text-xs" :style="m.bad ? 'color:#b1263a' : ''">{{ m.text }}<span v-if="m.bad" class="text-text-muted"> ·低</span></td>
-                </tr>
-              </tbody>
-            </UiTable>
-          </div>
-          <div class="text-xs text-text-muted mt-1.5">
-            只统计 5 条以上的组合；search/explore 返回的是一批书，书名一栏留空是正常状态。失败 = HTTP 层失败 + 带内失败。
-          </div>
-        </div>
-        <div v-else-if="coverageError" class="mb-3 text-xs text-pale-red-fg">
-          内容维度覆盖率统计失败（不影响下面的榜单）。
-        </div>
-        <div v-if="subjectItems.length" class="mb-2 text-xs text-text-muted">
-          书名榜按访问人数排序（同数据源内按用户去重），其余维度按请求数排序；成功率与平均耗时按请求数算。
-        </div>
-        <UiEmpty v-if="subjectItems.length === 0" title="该窗口内没有可统计的内容维度"
-                 text="只有真正拿到响应、且源声明了媒介的调用才会入榜。" />
-        <UiTable v-else wrap-class="overflow-x-auto">
-          <thead>
-            <tr>
-              <th>{{ subjectColumn }}</th><th>访问人数</th><th>请求数</th>
-              <th class="hidden md:table-cell">成功</th><th class="hidden md:table-cell">失败</th>
-              <th>成功率</th><th>平均耗时</th><th class="hidden md:table-cell">最大耗时</th>
-              <th class="hidden md:table-cell">0 结果</th><th class="hidden md:table-cell">数据源</th>
-              <th class="hidden md:table-cell">最近</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(s, i) in subjectItems" :key="i">
-              <td>
-                <UiTag v-if="subjectDim === 'media'" :tone="mediaTone(s.name)" :label="s.label || mediaLabel(s.name)" />
-                <div v-else class="max-w-56 truncate text-sm" :title="s.name">{{ s.name }}</div>
-              </td>
-              <td class="font-mono text-xs">{{ s.visitors }}</td>
-              <td class="font-mono text-xs">{{ s.requests }}</td>
-              <td class="hidden md:table-cell font-mono text-xs">{{ s.success }}</td>
-              <td class="hidden md:table-cell font-mono text-xs">{{ s.failed }}</td>
-              <td class="font-mono text-xs" :style="{ color: rateColor(s.success_rate) }">{{ s.success_rate.toFixed(1) }}%</td>
-              <td class="font-mono text-xs">{{ s.avg_latency_ms }}ms</td>
-              <td class="hidden md:table-cell font-mono text-xs">{{ s.max_latency_ms }}ms</td>
-              <td class="hidden md:table-cell font-mono text-xs" :style="s.empty_results > 0 ? 'color:rgb(var(--c-pale-yellow-fg))' : ''">{{ s.empty_results }}</td>
-              <td class="hidden md:table-cell font-mono text-xs text-text-muted">{{ (s.sources || []).join(' ') }}</td>
-              <td class="hidden md:table-cell font-mono text-xs text-text-muted whitespace-nowrap">{{ s.last_called_at ? fmtDate(s.last_called_at) : '—' }}</td>
-            </tr>
-          </tbody>
-        </UiTable>
-        <div class="text-xs text-text-muted mt-3">
-          媒介为「未判定」表示源既没声明、响应也没给类型。命名缓存当前 {{ subjectCache.books }} 本书名 / {{ subjectCache.chapters }} 条章节名。
-        </div>
-      </div>
-    </template>
-
     <!-- 存储运维 -->
     <template v-else>
+      <div class="card reveal mb-4 text-xs text-text-muted leading-relaxed">
+        <span class="font-medium text-text">这一栏做什么：</span>
+        观察四张只增不减的表（调用明细、聚合统计、额度流水、转移记录）当前行数与增长速度，用于判断是否该配置
+        <span class="font-mono">MONITOR_RETENTION_DAYS</span> 清理；下方「清零调用明细」只删 <span class="font-mono">api_call_logs</span>，
+        不删聚合 <span class="font-mono">api_call_stats</span>、计费与额度流水。与接口运行状态无关。
+      </div>
       <div class="card reveal mb-6">
         <div class="flex flex-wrap items-center gap-3 mb-3">
           <div class="text-sm font-medium flex-1">表增长（只读）</div>
@@ -309,14 +230,7 @@
           </div>
         </UiCollapse>
       </div>
-      <div class="card reveal text-sm text-text-muted">
-        清零只删除调用明细（api_call_logs），不影响历史聚合 api_call_stats、计费与额度流水。
-      </div>
     </template>
-
-    <datalist id="subject-source-options">
-      <option v-for="o in datasourceOptions" :key="o.code" :value="o.code">{{ o.name }}</option>
-    </datalist>
   </div>
 </template>
 
@@ -348,7 +262,6 @@ const KINDS = [
 const TABS = [
   { key: 'interfaces', label: '接口统计' },
   { key: 'calls', label: '调用明细' },
-  { key: 'subjects', label: '内容维度' },
   { key: 'storage', label: '存储运维' },
 ]
 
@@ -375,36 +288,11 @@ const historyPage = ref(1)
 const historyTotal = ref(0)
 const historyPageSize = 20
 const historyFilter = ref({ source: '', failed: '', username: '', keyword: '' })
-const subjectDim = ref('keyword')
-const subjectDays = ref(7)
-const subjectSource = ref('')
-const subjectItems = ref([])
-const subjectLoaded = ref(false)
-const coverage = ref([])
-const coverageError = ref(false)
-const subjectCache = ref({ books: 0, chapters: 0 })
 const growth = ref({ window_days: 0, tables: [], scope: '' })
 const growthLoaded = ref(false)
 let timer = null
 let resetTimer = null
 
-const MEDIAS = [
-  { value: 'novel', label: '小说', tone: 'blue' },
-  { value: 'audio', label: '音频', tone: 'yellow' },
-  { value: 'comic', label: '漫画', tone: 'green' },
-  { value: 'video', label: '视频', tone: 'red' },
-]
-const DIMS = [
-  { key: 'keyword', label: '搜索词', column: '搜索词' },
-  { key: 'book', label: '书名（正文）', column: '书名' },
-  { key: 'chapter', label: '章节（正文）', column: '章节标题' },
-  { key: 'media', label: '媒介', column: '媒介类型' },
-]
-const mediaLabel = (m) => (MEDIAS.find((x) => x.value === m) || {}).label || '未判定'
-const mediaTone = (m) => (MEDIAS.find((x) => x.value === m) || {}).tone || 'gray'
-const subjectColumn = computed(() => (DIMS.find((d) => d.key === subjectDim.value) || {}).column || '名称')
-
-const datasourceOptions = computed(() => resourceOptions.value.filter((o) => o.kind === 'source'))
 const resourceNameMap = computed(() => new Map(resourceOptions.value.map((o) => [o.code, o.name])))
 const actionMetaMap = computed(() => new Map(items.value.map((it) => [`${it.source}/${it.action}`, it])))
 
@@ -468,22 +356,6 @@ const detailOf = (r) => {
   return parts.length ? parts.join(' · ') : '—'
 }
 
-const pct = (n, d) => (d > 0 ? Math.round((n / d) * 100) : 0)
-const COVERAGE_PCT_COLS = [
-  { k: 'book', label: '书名', text: (r) => pct(r.has_book_name, r.rows), bad: (r) => r.expect_book && pct(r.has_book_name, r.rows) < 90 },
-  { k: 'ident', label: '书目标识', text: (r) => pct(r.has_book_ident, r.rows), bad: (r) => r.expect_book && pct(r.has_book_ident, r.rows) < 90 },
-  { k: 'chapter', label: '章节名', text: (r) => pct(r.has_chapter_title, r.rows), bad: (r) => r.action === 'chapter' && pct(r.has_chapter_title, r.rows) < 90 },
-  { k: 'media', label: '媒介', text: (r) => pct(r.has_media, r.rows), bad: (r) => pct(r.has_media, r.rows) < 90 },
-  { k: 'failed', label: '失败', text: (r) => String(r.failed), bad: () => false },
-  { k: 'inband', label: '带内失败', text: (r) => String(r.in_band_failed || 0), bad: (r) => (r.in_band_failed || 0) > 0 },
-  { k: 'withheld', label: '未捕获', text: (r) => String(r.withheld || 0), bad: () => false },
-]
-const pctCells = (r) => COVERAGE_PCT_COLS.map((c) => ({
-  k: c.k, label: c.label,
-  text: `${c.text(r)}${c.k === 'failed' || c.k === 'inband' || c.k === 'withheld' ? '' : '%'}`,
-  bad: c.bad(r),
-}))
-
 const load = async (silent) => {
   if (!silent) loading.value = true
   error.value = ''
@@ -540,22 +412,6 @@ const resetHistoryFilter = () => {
   loadHistory(1)
 }
 
-const loadSubjects = async () => {
-  try {
-    const data = await adminApi.getMonitorSubjects({
-      dim: subjectDim.value,
-      days: subjectDays.value,
-      source: subjectSource.value || undefined,
-    })
-    subjectItems.value = data.items || []
-    coverage.value = data.coverage || []
-    coverageError.value = !!data.coverage_error
-    subjectCache.value = data.name_cache || { books: 0, chapters: 0 }
-    subjectLoaded.value = true
-    nextTick(revealObserve)
-  } catch (e) { toast(e.message, 'error') }
-}
-
 const loadGrowth = async () => {
   try {
     const s = await adminApi.stats()
@@ -564,12 +420,9 @@ const loadGrowth = async () => {
   } catch (e) { /* 保留旧数据 */ }
 }
 
-const switchDim = (key) => { subjectDim.value = key; loadSubjects() }
-
 const switchTab = (key) => {
   activeTab.value = key
   if (key === 'calls') loadHistory(1)
-  else if (key === 'subjects' && !subjectLoaded.value) loadSubjects()
   else if (key === 'storage' && !growthLoaded.value) loadGrowth()
   nextTick(revealObserve)
 }
@@ -585,14 +438,13 @@ const onReset = async () => {
   try {
     await adminApi.resetMonitor()
     toast('调用明细已清零', 'success')
-    subjectLoaded.value = false
     growthLoaded.value = false
     await load(true)
     if (activeTab.value === 'calls') await loadHistory(1)
   } catch (e) { toast(e.message, 'error') }
 }
 
-const openReport = () => window.open('/admin/monitor/report.html', '_blank', 'noopener')
+const openReport = () => window.open('/admin/monitor/report.html?days=7', '_blank', 'noopener')
 
 watch(range, () => {
   load()
@@ -621,10 +473,6 @@ const loadResourceOptions = async () => {
     } catch (e2) { /* 静默：筛选仍可手输 */ }
   }
 }
-
-const subjectSourceUnknown = computed(() =>
-  subjectSource.value !== '' && datasourceOptions.value.length > 0 &&
-  !datasourceOptions.value.some((o) => o.code === subjectSource.value))
 
 onMounted(() => { load(); loadResourceOptions(); revealObserve() })
 onUnmounted(() => { clearInterval(timer); clearTimeout(resetTimer) })

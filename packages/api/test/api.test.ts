@@ -409,6 +409,15 @@ test('接口监控同时统计数据源与服务接口，并可按类型筛选',
     const subjects = await app.inject({ method: 'GET', url: '/admin/monitor/subjects?dim=keyword', headers: { authorization: `Bearer ${token}` } })
     const cov = (subjects.json() as { data: { coverage: Array<{ source: string }> } }).data.coverage
     assert.ok(cov.every((r) => !r.source.startsWith('service:')), '内容维度覆盖率不应混入服务接口')
+
+    const report = await app.inject({ method: 'GET', url: '/admin/monitor/report.html?days=7', headers: { authorization: `Bearer ${token}` } })
+    assert.equal(report.statusCode, 200)
+    const html = report.body
+    assert.match(html, /LoomProxy 接口监控报表/)
+    assert.match(html, /内容维度榜/)
+    assert.match(html, /调用趋势/)
+    assert.match(html, /service:comment/)
+    assert.match(html, /数据源 \/ 服务占比/)
   } finally {
     await app.close()
     rmSync(root, { recursive: true, force: true })
