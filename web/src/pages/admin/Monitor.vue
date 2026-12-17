@@ -181,56 +181,6 @@
       <div class="text-xs text-text-muted mb-3">明细保留期由 MONITOR_RETENTION_DAYS 决定（默认永久）；搜索词与书名属用户阅读内容，仅管理员可见。</div>
       <UiPagination :page="historyPage" :total="historyTotal < 0 ? 0 : historyTotal" :page-size="historyPageSize" @change="loadHistory" />
     </template>
-
-    <!-- 存储运维 -->
-    <template v-else>
-      <div class="card reveal mb-4 text-xs text-text-muted leading-relaxed">
-        <span class="font-medium text-text">这一栏做什么：</span>
-        观察四张只增不减的表（调用明细、聚合统计、额度流水、转移记录）当前行数与增长速度，用于判断是否该配置
-        <span class="font-mono">MONITOR_RETENTION_DAYS</span> 清理；下方「清零调用明细」只删 <span class="font-mono">api_call_logs</span>，
-        不删聚合 <span class="font-mono">api_call_stats</span>、计费与额度流水。与接口运行状态无关。
-      </div>
-      <div class="card reveal mb-6">
-        <div class="flex flex-wrap items-center gap-3 mb-3">
-          <div class="text-sm font-medium flex-1">表增长（只读）</div>
-          <button @click="loadGrowth" class="btn-ghost btn-sm">刷新读数</button>
-          <button @click="onReset" class="btn-ghost btn-sm" :style="resetArmed ? 'color:rgb(var(--c-pale-red-fg))' : ''">
-            {{ resetArmed ? '确认清零调用明细？' : '清零调用明细' }}
-          </button>
-        </div>
-        <UiCollapse title="库里只进不出的四张表" :summary="growthSummary" storage-key="monitor-growth">
-          <div class="text-xs text-text-muted mb-2">
-            行数 = 活行；日增 = 近 {{ growth.window_days || 7 }} 天新增 ÷ 窗口天数。{{ growth.scope }}
-          </div>
-          <div class="overflow-x-auto">
-            <UiTable bare>
-              <thead>
-                <tr>
-                  <th>表</th><th class="text-right">行数</th><th class="text-right">窗口内新增</th>
-                  <th class="text-right">日增</th><th>保留窗口</th>
-                  <th class="hidden sm:table-cell">说明</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="t in growth.tables" :key="t.table">
-                  <td class="font-mono break-all">{{ t.table }}</td>
-                  <td class="text-right" :style="t.rows < 0 ? 'color:rgb(var(--c-pale-red-fg))' : ''">
-                    {{ t.rows < 0 ? '读数不可用' : t.rows.toLocaleString() }}
-                  </td>
-                  <td class="text-right">{{ t.recent < 0 ? '—' : t.recent.toLocaleString() }}</td>
-                  <td class="text-right">{{ t.per_day < 0 ? '—' : t.per_day.toLocaleString() }}</td>
-                  <td>
-                    {{ t.has_retention ? (t.retention_days > 0 ? `${t.retention_days} 天` : '永久') : '无' }}
-                    <span v-if="t.has_retention && t.retention_days === 0" class="hidden sm:inline text-text-muted">（0＝没在清）</span>
-                  </td>
-                  <td class="hidden sm:table-cell text-xs text-text-muted">{{ t.note }}</td>
-                </tr>
-              </tbody>
-            </UiTable>
-          </div>
-        </UiCollapse>
-      </div>
-    </template>
   </div>
 </template>
 
@@ -241,7 +191,6 @@ import UiTag from '../../components/UiTag.vue'
 import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
 import UiPagination from '../../components/UiPagination.vue'
-import UiCollapse from '../../components/UiCollapse.vue'
 import UiTable from '../../components/UiTable.vue'
 import { adminApi, miscApi } from '../../api/index.js'
 import { fmtDate, toast, revealObserve } from '../../utils.js'
@@ -262,7 +211,6 @@ const KINDS = [
 const TABS = [
   { key: 'interfaces', label: '接口统计' },
   { key: 'calls', label: '调用明细' },
-  { key: 'storage', label: '存储运维' },
 ]
 
 const loading = ref(true)
@@ -281,17 +229,13 @@ const overview = ref({
   },
 })
 const autoRefresh = ref(false)
-const resetArmed = ref(false)
 const resourceOptions = ref([])
 const history = ref([])
 const historyPage = ref(1)
 const historyTotal = ref(0)
 const historyPageSize = 20
 const historyFilter = ref({ source: '', failed: '', username: '', keyword: '' })
-const growth = ref({ window_days: 0, tables: [], scope: '' })
-const growthLoaded = ref(false)
 let timer = null
-let resetTimer = null
 
 const resourceNameMap = computed(() => new Map(resourceOptions.value.map((o) => [o.code, o.name])))
 const actionMetaMap = computed(() => new Map(items.value.map((it) => [`${it.source}/${it.action}`, it])))
@@ -334,15 +278,6 @@ const filteredItems = computed(() => {
     return [it.source, it.resource_name, it.action, it.action_name, it.path]
       .some((v) => String(v || '').toLowerCase().includes(q))
   })
-})
-
-const growthSummary = computed(() => {
-  const ts = growth.value.tables || []
-  if (!ts.length) return '还没读到数'
-  const bad = ts.filter((t) => (t.rows ?? -1) < 0).length
-  if (bad) return `${bad} 张表读数不可用`
-  const top = ts.reduce((a, b) => ((b.per_day || 0) > (a.per_day || 0) ? b : a), ts[0])
-  return `${ts.length} 张只增不减的表 · 日增最高 ${top.table} ${top.per_day || 0} 行/天`
 })
 
 const rateColor = (r) => r >= 95 ? 'rgb(var(--c-pale-green-fg))' : r >= 80 ? 'rgb(var(--c-pale-yellow-fg))' : 'rgb(var(--c-pale-red-fg))'
@@ -412,36 +347,10 @@ const resetHistoryFilter = () => {
   loadHistory(1)
 }
 
-const loadGrowth = async () => {
-  try {
-    const s = await adminApi.stats()
-    growth.value = s.table_growth || { window_days: 0, tables: [], scope: '' }
-    growthLoaded.value = true
-  } catch (e) { /* 保留旧数据 */ }
-}
-
 const switchTab = (key) => {
   activeTab.value = key
   if (key === 'calls') loadHistory(1)
-  else if (key === 'storage' && !growthLoaded.value) loadGrowth()
   nextTick(revealObserve)
-}
-
-const onReset = async () => {
-  if (!resetArmed.value) {
-    resetArmed.value = true
-    clearTimeout(resetTimer)
-    resetTimer = setTimeout(() => { resetArmed.value = false }, 3000)
-    return
-  }
-  resetArmed.value = false
-  try {
-    await adminApi.resetMonitor()
-    toast('调用明细已清零', 'success')
-    growthLoaded.value = false
-    await load(true)
-    if (activeTab.value === 'calls') await loadHistory(1)
-  } catch (e) { toast(e.message, 'error') }
 }
 
 const openReport = () => window.open('/admin/monitor/report.html?days=7', '_blank', 'noopener')
@@ -475,5 +384,5 @@ const loadResourceOptions = async () => {
 }
 
 onMounted(() => { load(); loadResourceOptions(); revealObserve() })
-onUnmounted(() => { clearInterval(timer); clearTimeout(resetTimer) })
+onUnmounted(() => { clearInterval(timer) })
 </script>
