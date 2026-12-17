@@ -39,9 +39,6 @@ importers:
       '@loomproxy/api':
         specifier: workspace:*
         version: link:../../packages/api
-      '@loomproxy/comment':
-        specifier: workspace:*
-        version: link:../../packages/comment
       '@loomproxy/contract':
         specifier: workspace:*
         version: link:../../packages/contract
@@ -63,9 +60,6 @@ importers:
 
   packages/api:
     dependencies:
-      '@loomproxy/comment':
-        specifier: workspace:*
-        version: link:../comment
       '@loomproxy/contract':
         specifier: workspace:*
         version: link:../contract
