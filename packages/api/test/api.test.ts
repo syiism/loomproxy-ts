@@ -406,9 +406,8 @@ test('接口监控同时统计数据源与服务接口，并可按类型筛选',
     assert.ok(list.length >= 1)
     assert.ok(list.every((r) => r.source.startsWith('service:')))
 
-    const subjects = await app.inject({ method: 'GET', url: '/admin/monitor/subjects?dim=keyword', headers: { authorization: `Bearer ${token}` } })
-    const cov = (subjects.json() as { data: { coverage: Array<{ source: string }> } }).data.coverage
-    assert.ok(cov.every((r) => !r.source.startsWith('service:')), '内容维度覆盖率不应混入服务接口')
+    const removed = await app.inject({ method: 'GET', url: '/admin/monitor/subjects?dim=keyword', headers: { authorization: `Bearer ${token}` } })
+    assert.equal(removed.statusCode, 404, '/admin/monitor/subjects 已退役')
 
     const report = await app.inject({ method: 'GET', url: '/admin/monitor/report.html?days=7', headers: { authorization: `Bearer ${token}` } })
     assert.equal(report.statusCode, 200)
@@ -728,7 +727,7 @@ test('明细：每次派发落一行并带 plugin_version，历史页可按版�
 })
 
 test('阅读记录：书名列章节靠命名缓存回填，内容维度榜与公开榜都读得出来', async () => {
-  const { app, root, nameCache } = await makeApp()
+  const { app, root, nameCache, callLogs } = await makeApp()
   try {
     const token = adminToken()
     // 搜索列表攒书名 → 目录攒章节名 → 正文只带标识，靠缓存反查书名/章名
@@ -753,35 +752,35 @@ test('阅读记录：书名列章节靠命名缓存回填，内容维度榜与�
     assert.equal(row['chapter_ident'], 'c1')
     assert.equal(row['media_type'], 'novel')
 
-    // 内容维度榜：面板读 data.items / data.coverage / data.name_cache（回裸数组会让整段空白）
-    const subj = await app.inject({
+    // 内容维度数据仍在 store 聚合层，但接口已合并进报表；/admin/monitor/subjects 退役
+    const items = callLogs.subjects({ dim: 'book', since: '1970-01-01T00:00:00.000Z', limit: 10 })
+    const book = items.find((i) => i.name === 'n-三体')!
+    assert.ok(book, '阅读记录要进书名榜')
+    assert.equal(book.total, book.visitors, '书名榜按访问人数排')
+    assert.equal(book.requests, 1)
+    assert.equal(book.sources[0], 'demo_one')
+    assert.equal(book.book_id, 'b1')
+    assert.equal(book.success, 1)
+    assert.ok(typeof book.last_called_at === 'string')
+    const cov = callLogs.coverage({ since: '1970-01-01T00:00:00.000Z' })
+    assert.ok(cov.length > 0, '覆盖率体检要有行')
+
+    const report = await app.inject({
+      method: 'GET',
+      url: '/admin/monitor/report.html?days=7',
+      headers: { authorization: `Bearer ${token}` },
+    })
+    assert.equal(report.statusCode, 200)
+    assert.match(report.body, /n-三体/)
+    assert.match(report.body, /内容维度覆盖率/)
+    assert.match(report.body, /1 本书名|本书名/)
+
+    const gone = await app.inject({
       method: 'GET',
       url: '/admin/monitor/subjects?dim=book&days=7',
       headers: { authorization: `Bearer ${token}` },
     })
-    assert.equal(subj.statusCode, 200)
-    const sd = (subj.json() as { data: Record<string, unknown> }).data
-    assert.equal(sd['dim'], 'book')
-    assert.equal(sd['coverage_error'], false)
-    assert.ok(Array.isArray(sd['coverage']) && (sd['coverage'] as unknown[]).length > 0, '覆盖率体检要有行')
-    assert.equal(((sd['name_cache'] as { books: number }).books) >= 1, true)
-    const items = sd['items'] as Array<Record<string, unknown>>
-    const book = items.find((i) => i['name'] === 'n-三体')!
-    assert.ok(book, '阅读记录要进书名榜')
-    assert.equal(book['total'], Number(book['visitors']), '书名榜按访问人数排')
-    assert.equal(book['requests'], 1)
-    assert.equal((book['sources'] as string[])[0], 'demo_one')
-    assert.equal(book['book_id'], 'b1')
-    assert.equal(book['success'], 1)
-    assert.ok(typeof book['last_called_at'] === 'string')
-
-    // 维度白名单外的键 → 400（不是回空榜）
-    const bad = await app.inject({
-      method: 'GET',
-      url: '/admin/monitor/subjects?dim=nope',
-      headers: { authorization: `Bearer ${token}` },
-    })
-    assert.equal(bad.statusCode, 400)
+    assert.equal(gone.statusCode, 404)
   } finally {
     await app.close()
     rmSync(root, { recursive: true, force: true })

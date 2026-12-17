@@ -235,7 +235,7 @@ const sidebarCollapsed = ref(false)
 const userMenuOpen = ref(false)
 const userTabs = [
   { to: '/dashboard', label: '概览' },
-  // 排行榜取自 /admin/monitor/subjects（后端 AdminRequired），数据是用户阅读行为，只给管理员看
+  // 排行榜取自 /rank/boards（聚合名称与次数；明细与内容维度只在管理员报表里看）
   { to: '/ranking', label: '排行榜' },
   { to: '/datasources', label: '接入指南' },
   // 「个人中心」不占顶部导航，收进头像下拉与抽屉「账户」组

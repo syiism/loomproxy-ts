@@ -1,7 +1,7 @@
 // 管理面 · 监控域：接口监控、报表、内容维度、公开榜。
 
 import type { FastifyInstance } from 'fastify'
-import { MEDIA, RANK_BOARDS, fail, isValidMedia, isValidSubjectDim, mediaLabel, ok, type RankBoard, type SubjectCoverageRow, type SubjectDim, type SubjectItem } from '@loomproxy/contract'
+import { MEDIA, RANK_BOARDS, fail, isValidMedia, mediaLabel, ok, type RankBoard, type SubjectDim, type SubjectItem } from '@loomproxy/contract'
 import { clampPage, clampPageSize } from '@loomproxy/kernel'
 import { resolveIdentity } from '../auth.ts'
 import { displayName, rankPublicSet, windowSince } from './shared.ts'
@@ -214,47 +214,6 @@ export function registerMonitorRoutes(app: FastifyInstance, deps: AdminContext):
         ...(q['chapter_title'] ? { chapterTitle: q['chapter_title'] } : {}),
       }),
     )
-  })
-
-  // 内容维度榜（管理端）：面板「监控 → 内容维度」读 `data.items` / `data.coverage` / `data.name_cache`。
-  // 回裸数组会让整段（含覆盖率体检与缓存读数）一起空白——与「设置页空白」是同一族错。
-  app.get('/admin/monitor/subjects', async (req, reply) => {
-    if (!(await guard(req, reply))) return
-    const q = req.query as Record<string, string>
-    if (!stores.callLogs) return unavailable(reply, '调用明细存储未接')
-    const dim = (q['dim'] ?? 'keyword').trim().toLowerCase()
-    if (!isValidSubjectDim(dim)) {
-      reply.code(400).send(fail(config.errorCode, 'dim 只接受 keyword/book/chapter/media'))
-      return
-    }
-    // 天数收敛：越界回落 7，上限 365（与 Go 的 NormalizeDays 同口径）
-    const rawDays = Math.trunc(Number(q['days'] ?? 7) || 7)
-    const days = rawDays < 1 || rawDays > 365 ? 7 : rawDays
-    const media = (q['media'] ?? '').trim()
-    if (media && !isValidMedia(media)) {
-      reply.code(400).send(fail(config.errorCode, 'media 不是合法媒介（novel/audio/comic/video）'))
-      return
-    }
-    const source = (q['source'] ?? '').trim()
-    const since = windowSince(config.tzOffsetHours, days)
-    const items = stores.callLogs.subjects({ dim, since, ...(source ? { source } : {}), ...(media ? { media } : {}), limit: 50 })
-    // 覆盖率统计失败不该让整页挂掉：榜本身还能看，失败由 coverage_error 如实说出来
-    let coverage: SubjectCoverageRow[] = []
-    let coverageError = false
-    try {
-      coverage = stores.callLogs.coverage({ since, ...(source ? { source } : {}) })
-    } catch {
-      coverageError = true
-    }
-    return ok({
-      dim,
-      days,
-      from: since,
-      items,
-      coverage,
-      coverage_error: coverageError,
-      name_cache: stores.nameCache?.stats() ?? { books: 0, chapters: 0 },
-    })
   })
 
   app.post('/admin/monitor/reset', async (req, reply) => {

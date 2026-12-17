@@ -314,15 +314,16 @@ book_ident, chapter_ident, media_type, result_count, content_withheld, **plugin_
 两个消费端的形状（回裸数组会让整段空白）：
 
 ```jsonc
-// GET /admin/monitor/subjects?dim=keyword|book|chapter|media&days=7&source=&media=
-{ "dim":"book","days":7,"from":"<窗口起点 ISO>",
-  "items":[{"name":"…","total":1,"visitors":1,"requests":2,"success":2,"failed":0,
+// 内容维度榜/覆盖率不再提供 /admin/monitor/subjects 接口，合并进服务端渲染报表：
+// GET /admin/monitor/report.html?days=1|7|30（HTML，含概览/趋势/接口排行/内容维度/覆盖率）
+// 数据结构仍来自 callLogs.subjects() / callLogs.coverage()，形状如下：
+{ "items":[{"name":"…","total":1,"visitors":1,"requests":2,"success":2,"failed":0,
             "success_rate":100,"avg_latency_ms":484,"max_latency_ms":534,"empty_results":0,
             "sources":["fq_novel"],"last_called_at":"…","book_id":"…"}],
   "coverage":[{"source":"…","action":"content","rows":2,"has_book_name":2,"has_book_ident":2,
                "has_chapter_title":2,"has_media":2,"failed":0,"in_band_failed":0,
                "withheld":0,"expect_book":true}],
-  "coverage_error":false, "name_cache":{"books":10,"chapters":104} }
+  "name_cache":{"books":10,"chapters":104} }
 
 // GET /rank/boards?days=1|7|30&source=&media=（登录用户；白名单 rank_public_sources 留空=普通用户 403）
 { "days":7,"limit":20,"source":"","unrestricted":false,

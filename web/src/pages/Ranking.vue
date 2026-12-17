@@ -75,7 +75,7 @@ const load = async () => {
   error.value = ''
   denied.value = false
   try {
-    // 公开榜端点：只回聚合的名称与次数，与管理员用的 /admin/monitor/subjects 错开
+    // 公开榜端点：只回聚合的名称与次数，管理员内容维度明细放在监控报表里
     const data = await adminApi.rankBoards({ days: days.value, source: source.value, media: media.value })
     sources.value = data.sources || []
     medias.value = data.medias || []
