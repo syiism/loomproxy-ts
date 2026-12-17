@@ -155,6 +155,11 @@ html { overflow-y: scroll; } /* 始终预留滚动条位置，避免长短页面
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgb(var(--c-border)); border-radius: 3px; }
+/* 表格容器隐藏滚动条：仍然可用触控板/滚轮横向滚动，但视觉上不出现滚动槽 */
+.table-wrap,
+div:has(> .table-base) { scrollbar-width: none; -ms-overflow-style: none; }
+.table-wrap::-webkit-scrollbar,
+div:has(> .table-base)::-webkit-scrollbar { display: none; width: 0; height: 0; }
 input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus {
   -webkit-box-shadow: 0 0 0 30px rgb(var(--c-surface)) inset !important;
   -webkit-text-fill-color: rgb(var(--c-text)) !important;
