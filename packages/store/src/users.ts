@@ -3,7 +3,7 @@
 import { timingSafeEqual } from 'node:crypto'
 
 /** 角色视图：面板认 `r.code`（isAdmin() 就是这么判的），所以这里给对象而不是字符串。 */
-export type RoleView = { id: number; code: string; name: string; description: string }
+export type RoleView = { id: number; code: string; name: string; description: string; status: number }
 export type PlanView = { id: number; name: string; code: string; description: string }
 
 export type SessionUser = {
@@ -36,7 +36,7 @@ export class EnvAdminUser implements UserStore {
       nickname: this.username,
       email: '',
       status: 1,
-      roles: [{ id: 1, code: 'admin', name: '管理员', description: '' }],
+      roles: [{ id: 1, code: 'admin', name: '管理员', description: '', status: 1 }],
     }
   }
 

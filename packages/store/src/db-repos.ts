@@ -196,7 +196,7 @@ export class DbUsers implements UserStore {
 
   private rolesOf(userId: number): RoleView[] {
     return this.db.all<RoleView>(
-      `SELECT r.id, r.code, r.name, r.description FROM roles r
+      `SELECT r.id, r.code, r.name, r.description, r.status FROM roles r
          JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.id`,
       userId,
     )
@@ -390,8 +390,8 @@ export function asUserStore(users: DbUsers): UserStore {
 
 export interface RoleStore {
   list(): RoleView[]
-  create(input: { code: string; name: string; description?: string }): RoleView
-  update(id: number, patch: { name?: string; description?: string }): RoleView | undefined
+  create(input: { code: string; name: string; description?: string; status?: number }): RoleView
+  update(id: number, patch: { name?: string; description?: string; status?: number }): RoleView | undefined
   remove(id: number): boolean
 }
 
@@ -403,22 +403,24 @@ export class DbRoles implements RoleStore {
   }
 
   list(): RoleView[] {
-    return this.db.all<RoleView>('SELECT id, code, name, description FROM roles ORDER BY id')
+    return this.db.all<RoleView>('SELECT id, code, name, description, status FROM roles ORDER BY id')
   }
 
-  create(input: { code: string; name: string; description?: string }): RoleView {
+  create(input: { code: string; name: string; description?: string; status?: number }): RoleView {
+    const status = input.status === 0 ? 0 : 1
     const { lastInsertRowid } = this.db.run(
-      'INSERT INTO roles (code, name, description, created_at) VALUES (?,?,?,?)',
-      input.code, input.name, input.description ?? '', nowIso(),
+      'INSERT INTO roles (code, name, description, status, created_at) VALUES (?,?,?,?,?)',
+      input.code, input.name, input.description ?? '', status, nowIso(),
     )
-    return { id: lastInsertRowid, code: input.code, name: input.name, description: input.description ?? '' }
+    return { id: lastInsertRowid, code: input.code, name: input.name, description: input.description ?? '', status }
   }
 
-  update(id: number, patch: { name?: string; description?: string }): RoleView | undefined {
+  update(id: number, patch: { name?: string; description?: string; status?: number }): RoleView | undefined {
     const sets: string[] = []
     const params: SqlValue[] = []
     if (patch.name !== undefined) { sets.push('name = ?'); params.push(patch.name) }
     if (patch.description !== undefined) { sets.push('description = ?'); params.push(patch.description) }
+    if (patch.status !== undefined) { sets.push('status = ?'); params.push(patch.status === 0 ? 0 : 1) }
     if (sets.length === 0) return this.list().find((r) => r.id === id)
     params.push(id)
     this.db.run(`UPDATE roles SET ${sets.join(', ')} WHERE id = ?`, ...params)
