@@ -28,7 +28,7 @@
 
     <template v-else>
       <div class="table-wrap reveal">
-        <table class="table-base min-w-[960px]">
+        <table class="table-base min-w-[1200px]">
           <thead>
             <tr>
               <th>{{ tab === 'service' ? '服务' : '数据源' }}</th><th>标识</th><th>状态</th>

@@ -19,7 +19,7 @@
     <UiEmpty v-else-if="operations.length === 0" title="暂无操作" text="扩展包装载后，其声明的动作/端点会自动出现在这里。" />
 
     <div v-else class="table-wrap reveal">
-      <table class="table-base min-w-[900px]">
+      <table class="table-base min-w-[1080px]">
         <thead>
           <tr>
             <th>操作</th><th>资源</th><th>入口</th><th>鉴权</th>
