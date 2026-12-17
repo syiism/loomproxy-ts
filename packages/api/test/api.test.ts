@@ -375,6 +375,46 @@ test('/admin/monitor 回完整形状（面板 overview/items/recent），不是 
   }
 })
 
+test('接口监控同时统计数据源与服务接口，并可按类型筛选', async () => {
+  const { app, root } = await makeApp()
+  try {
+    const token = adminToken()
+    await app.inject({ method: 'GET', url: '/demo_one/search?key=x' })
+    const svcRes = await app.inject({
+      method: 'GET',
+      url: '/api/paragraph/bubbles?book_id=b&item_id=c',
+      headers: { authorization: `Bearer ${userToken()}` },
+    })
+    assert.equal(svcRes.statusCode, 200)
+
+    const res = await app.inject({ method: 'GET', url: '/admin/monitor?range=24h', headers: { authorization: `Bearer ${token}` } })
+    assert.equal(res.statusCode, 200)
+    const d = (res.json() as { data: { items: Array<Record<string, unknown>>; by_kind: Record<string, { total: number }> } }).data
+    const svc = d.items.find((it) => it['source'] === 'service:comment' && it['action'] === 'bubbles')
+    assert.ok(svc, '服务接口应出现在监控 items 中')
+    assert.equal(svc['kind'], 'service')
+    assert.equal(typeof svc['resource_name'], 'string')
+    assert.equal(typeof svc['method'], 'string')
+    const src = d.items.find((it) => it['source'] === 'demo_one')
+    assert.ok(src, '数据源接口仍应出现在监控 items 中')
+    assert.equal(src['kind'], 'source')
+    assert.ok(d.by_kind['service']!.total >= 1)
+    assert.ok(d.by_kind['source']!.total >= 1)
+
+    const history = await app.inject({ method: 'GET', url: '/admin/monitor/history?kind=service', headers: { authorization: `Bearer ${token}` } })
+    const list = (history.json() as { data: { list: Array<{ source: string }> } }).data.list
+    assert.ok(list.length >= 1)
+    assert.ok(list.every((r) => r.source.startsWith('service:')))
+
+    const subjects = await app.inject({ method: 'GET', url: '/admin/monitor/subjects?dim=keyword', headers: { authorization: `Bearer ${token}` } })
+    const cov = (subjects.json() as { data: { coverage: Array<{ source: string }> } }).data.coverage
+    assert.ok(cov.every((r) => !r.source.startsWith('service:')), '内容维度覆盖率不应混入服务接口')
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('必填参数缺失 → 400 信封（不许落到源的带内错误）', async () => {
   const { app, root } = await makeApp()
   try {

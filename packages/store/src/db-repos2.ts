@@ -278,6 +278,11 @@ export class DbCallLogs implements CallLogStore {
     eq('plugin_version', q.pluginVersion)
     eq('in_band_code', q.inBandCode)
     eq('media', q.mediaType)
+    if (q.kind === 'service') where.push("source LIKE 'service:%'")
+    else if (q.kind === 'source') where.push("source NOT LIKE 'service:%'")
+    if (q.failed !== undefined) {
+      where.push(q.failed ? '(status >= 400 OR in_band_error = 1)' : '(status < 400 AND in_band_error = 0)')
+    }
     like('keyword', q.keyword)
     like('book_name', q.bookName)
     like('chapter_title', q.chapterTitle)
@@ -305,6 +310,7 @@ export class DbCallLogs implements CallLogStore {
               COUNT(*) AS total,
               SUM(CASE WHEN status < 400 AND in_band_error = 0 THEN 1 ELSE 0 END) AS success,
               SUM(CASE WHEN status >= 400 OR in_band_error = 1 THEN 1 ELSE 0 END) AS failed,
+              SUM(CASE WHEN in_band_error = 1 THEN 1 ELSE 0 END) AS in_band_failed,
               COALESCE(SUM(latency_ms), 0) AS total_latency_ms,
               COALESCE(MAX(latency_ms), 0) AS max_latency_ms,
               MAX(created_at) AS last_called_at
@@ -318,6 +324,7 @@ export class DbCallLogs implements CallLogStore {
       total: Number(r['total'] ?? 0),
       success: Number(r['success'] ?? 0),
       failed: Number(r['failed'] ?? 0),
+      in_band_failed: Number(r['in_band_failed'] ?? 0),
       total_latency_ms: Number(r['total_latency_ms'] ?? 0),
       max_latency_ms: Number(r['max_latency_ms'] ?? 0),
       last_called_at: String(r['last_called_at'] ?? ''),
@@ -452,7 +459,7 @@ export class DbCallLogs implements CallLogStore {
    * 失败/带内失败五维本来就全空；用户自己关掉留存（withheld）也不进分母。
    */
   coverage(q: { since: string; source?: string }): SubjectCoverageRow[] {
-    const where: string[] = ['created_at >= ?']
+    const where: string[] = ['created_at >= ?', "source NOT LIKE 'service:%'"]
     const params: SqlValue[] = [q.since]
     if (q.source) { where.push('source = ?'); params.push(q.source) }
     return this.db.all<Record<string, SqlValue>>(

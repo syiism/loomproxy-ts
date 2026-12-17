@@ -134,7 +134,7 @@ export const adminApi = {
   listUsageLogs: ({ page = 1, pageSize = 20, username, group } = {}) =>
     request('/admin/usage-logs', { query: { page, page_size: pageSize, username: username || undefined, group: group || undefined } }),
   // 接口监控（内存计数，与计费无关）
-  getMonitor: () => request('/admin/monitor'),
+  getMonitor: ({ range } = {}) => request('/admin/monitor', { query: { range: range || undefined } }),
   // 内容维度榜单：dim ∈ keyword|book|chapter|media
   // 公开排行榜（登录用户可读；放行范围由设置项 rank_public_sources 按数据源决定）
   rankBoards: ({ days = 7, source, media } = {}) =>
@@ -143,11 +143,12 @@ export const adminApi = {
     request('/admin/monitor/subjects', { query: { dim, days: days || undefined, source: source || undefined, media: media || undefined } }),
   listPools: () => request('/admin/pools'),
   resetMonitor: () => request('/admin/monitor/reset', { method: 'POST' }),
-  getMonitorHistory: ({ page = 1, pageSize = 20, source, username, action, keyword, bookName, chapterTitle, mediaType, inBandCode, pluginVersion } = {}) =>
+  getMonitorHistory: ({ page = 1, pageSize = 20, source, kind, failed, username, action, keyword, bookName, chapterTitle, mediaType, inBandCode, pluginVersion } = {}) =>
     request('/admin/monitor/history', {
       query: {
         page, page_size: pageSize,
-        source: source || undefined, username: username || undefined, action: action || undefined,
+        source: source || undefined, kind: kind || undefined, failed: failed === undefined ? undefined : failed ? '1' : '0',
+        username: username || undefined, action: action || undefined,
         keyword: keyword || undefined, book_name: bookName || undefined,
         chapter_title: chapterTitle || undefined, media_type: mediaType || undefined,
         in_band_code: inBandCode || undefined,

@@ -14,9 +14,10 @@ const DIM: Record<SubjectWindowQuery['dim'], { column: keyof CallLogRow; onlyPre
   media: { column: 'media_type', onlyPresent: false, onlyActions: [], byVisitors: false },
 }
 
-/** 接口监控逐源/动作读数（启动以来窗口） */
+/** 接口监控逐资源/动作读数（时间窗口） */
 export type MonitorRow = {
   source: string; action: string; total: number; success: number; failed: number
+  in_band_failed?: number
   total_latency_ms: number; max_latency_ms: number; last_called_at: string
 }
 
@@ -86,7 +87,7 @@ export class InMemoryCallLogs implements CallLogStore {
       let row = acc.get(key)
       if (!row) {
         row = {
-          source: r.source, action: r.action, total: 0, success: 0, failed: 0,
+          source: r.source, action: r.action, total: 0, success: 0, failed: 0, in_band_failed: 0,
           total_latency_ms: 0, max_latency_ms: 0, last_called_at: r.created_at,
         }
         acc.set(key, row)
@@ -94,6 +95,7 @@ export class InMemoryCallLogs implements CallLogStore {
       row.total++
       if (r.status < 400 && !r.in_band_error) row.success++
       else row.failed++
+      if (r.in_band_error) row.in_band_failed = (row.in_band_failed ?? 0) + 1
       row.total_latency_ms += r.latency_ms
       row.max_latency_ms = Math.max(row.max_latency_ms, r.latency_ms)
       if (r.created_at > row.last_called_at) row.last_called_at = r.created_at
@@ -151,6 +153,7 @@ export class InMemoryCallLogs implements CallLogStore {
     const groups = new Map<string, SubjectCoverageRow>()
     for (const r of this.rows) {
       if (r.created_at < q.since) continue
+      if (r.source.startsWith('service:')) continue
       if (q.source && r.source !== q.source) continue
       const key = `${r.source}\u0000${r.action}`
       const row = groups.get(key) ?? {
@@ -181,6 +184,7 @@ function contains(actual: string, want: string | undefined): boolean {
 }
 
 function matches(r: CallLogRow, q: CallLogQuery): boolean {
+  const isService = r.source.startsWith('service:')
   return (
     eq(r.source, q.source) &&
     eq(r.action, q.action) &&
@@ -188,6 +192,8 @@ function matches(r: CallLogRow, q: CallLogQuery): boolean {
     eq(r.plugin_version, q.pluginVersion) &&
     eq(r.in_band_code, q.inBandCode) &&
     eq(r.media_type, q.mediaType) &&
+    (q.kind === undefined || (q.kind === 'service') === isService) &&
+    (q.failed === undefined || (q.failed ? (r.status >= 400 || r.in_band_error) : (r.status < 400 && !r.in_band_error))) &&
     contains(r.keyword, q.keyword) &&
     contains(r.book_name, q.bookName) &&
     contains(r.chapter_title, q.chapterTitle)

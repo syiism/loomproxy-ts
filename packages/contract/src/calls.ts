@@ -40,6 +40,10 @@ export type CallLogQuery = {
   pluginVersion?: string
   inBandCode?: string
   mediaType?: string
+  /** 资源类型：source=数据源（非 service: 前缀），service=服务（service: 前缀） */
+  kind?: 'source' | 'service'
+  /** 只看失败/只看成功（失败含 HTTP 4xx/5xx 与带内失败） */
+  failed?: boolean
   /** 文本类做 contains（书名/章节名/搜索词），枚举类做等值 */
   keyword?: string
   bookName?: string
