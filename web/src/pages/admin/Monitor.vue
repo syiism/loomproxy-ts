@@ -141,7 +141,7 @@
         <div class="flex-1"></div>
         <span class="text-xs text-text-muted">共 {{ historyTotal < 0 ? 0 : historyTotal.toLocaleString() }} 条</span>
       </div>
-      <UiTable wrap-class="reveal overflow-x-auto mb-3">
+      <UiTable wrap-class="reveal overflow-x-auto mb-3" table-class="min-w-[1080px]">
         <thead>
           <tr>
             <th>时间</th>
@@ -156,19 +156,23 @@
         </thead>
         <tbody>
           <tr v-for="r in history" :key="r.id">
-            <td class="font-mono text-xs text-text-muted whitespace-nowrap">{{ fmtDate(r.created_at) }}</td>
-            <td class="text-sm">
+            <td class="font-mono text-xs text-text-muted whitespace-nowrap align-top">{{ fmtDate(r.created_at) }}</td>
+            <td class="text-sm whitespace-nowrap align-top">
               <span v-if="r.username" class="font-medium">{{ r.username }}</span>
               <span v-else class="text-text-muted">匿名</span>
             </td>
-            <td class="text-sm">{{ resourceNameOf(r.source) }}</td>
-            <td class="font-mono text-xs">{{ actionNameOf(r) }}</td>
-            <td class="font-mono text-xs whitespace-nowrap" :style="{ color: statusColor(r.status) }">
-              {{ r.status }}<template v-if="r.in_band_error"> <span class="text-pale-red-fg">·带内失败</span><template v-if="inBandDetail(r)"> <span class="text-text-muted">{{ inBandDetail(r) }}</span></template></template>
+            <td class="text-sm whitespace-nowrap align-top">{{ resourceNameOf(r.source) }}</td>
+            <td class="font-mono text-xs whitespace-nowrap align-top">{{ actionNameOf(r) }}</td>
+            <td class="text-xs align-top">
+              <span class="font-mono whitespace-nowrap" :style="{ color: statusColor(r.status) }">{{ r.status }}</span>
+              <template v-if="r.in_band_error">
+                <div class="text-pale-red-fg whitespace-nowrap">带内失败</div>
+                <div v-if="inBandDetail(r)" class="text-text-muted max-w-40 truncate" :title="inBandDetail(r)">{{ inBandDetail(r) }}</div>
+              </template>
             </td>
-            <td class="text-right font-mono text-xs">{{ r.latency_ms }}ms</td>
-            <td class="hidden lg:table-cell font-mono text-xs text-text-muted">{{ r.ip || '—' }}</td>
-            <td><div class="max-w-72 truncate text-sm" :title="detailOf(r)">{{ detailOf(r) }}</div></td>
+            <td class="text-right font-mono text-xs whitespace-nowrap align-top">{{ r.latency_ms }}ms</td>
+            <td class="hidden lg:table-cell font-mono text-xs text-text-muted whitespace-nowrap align-top">{{ r.ip || '—' }}</td>
+            <td class="align-top"><div class="max-w-72 min-w-[200px] truncate text-sm" :title="detailOf(r)">{{ detailOf(r) }}</div></td>
           </tr>
           <tr v-if="history.length === 0">
             <td colspan="8" class="text-center text-sm text-text-muted py-6">没有符合条件的调用记录</td>
@@ -177,7 +181,7 @@
       </UiTable>
       <div class="text-xs text-text-muted mb-3">
         <template v-if="historyMode === 'live'">
-          实时调用取自内存最近 {{ liveCapacity }} 条（本次进程启动后，重启清零），不依赖落库查询，每 3 秒自动刷新；查看持久历史请切换「落库明细」。
+          实时调用取自内存最近 {{ liveCapacity }} 条（本次进程启动后，重启清零），每 3 秒自动刷新；内存批超过 500 条或进程关闭时自动落库，也可切换「落库明细」查看持久历史。
         </template>
         <template v-else>明细保留期由 MONITOR_RETENTION_DAYS 决定（默认永久）；搜索词与书名属用户阅读内容，仅管理员可见。</template>
       </div>

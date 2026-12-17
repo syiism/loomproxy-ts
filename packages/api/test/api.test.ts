@@ -451,6 +451,47 @@ test('调用明细实时视图读内存最近批（落库失败也在），历�
   }
 })
 
+test('内存调用批：超过缓冲上限自动整批落库（默认上限 500）', () => {
+  const db = new SqliteDb(':memory:')
+  db.migrate()
+  const logs = new DbCallLogs(db, { bufferSize: 2 })
+  const row = {
+    username: 'u', ip: '1.1.1.1', source: 'demo_one', action: 'search', status: 200, latency_ms: 5,
+    in_band_error: false, in_band_reason: '', in_band_code: '', keyword: 'k', book_name: '', chapter_title: '',
+    book_ident: '', chapter_ident: '', media_type: 'novel' as const, result_count: 1, content_withheld: false, plugin_version: '1.0',
+  }
+  logs.append(row)
+  logs.append(row)
+  assert.equal(Number((db.get('SELECT COUNT(*) AS n FROM api_call_logs') as { n: number }).n), 0, '未超过上限不落库')
+  assert.equal(logs.count(), 2)
+  logs.append(row)
+  assert.equal(Number((db.get('SELECT COUNT(*) AS n FROM api_call_logs') as { n: number }).n), 3, '超过上限自动整批落库')
+  assert.equal(logs.count(), 3)
+})
+
+test('进程关闭前自动落库内存调用批（systemctl SIGTERM → app.close 优雅退出）', async () => {
+  const { app, root, db } = await makeApp()
+  try {
+    await app.inject({ method: 'GET', url: '/demo_one/search?key=bye' })
+    assert.equal(
+      Number((db.get('SELECT COUNT(*) AS n FROM api_call_logs') as { n: number }).n),
+      0,
+      '未超 500 条时记录仍在内存批里',
+    )
+  } finally {
+    await app.close()
+  }
+  try {
+    assert.equal(
+      Number((db.get('SELECT COUNT(*) AS n FROM api_call_logs') as { n: number }).n),
+      1,
+      '关闭进程前要把内存批落库',
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('必填参数缺失 → 400 信封（不许落到源的带内错误）', async () => {
   const { app, root } = await makeApp()
   try {

@@ -228,40 +228,63 @@ export class DbDataSources implements DataSourceStore {
 
 export class DbCallLogs implements CallLogStore {
   private readonly db: Database
+  private readonly bufferSize: number
+  /** 内存待落库批：超 bufferSize 或 flush()/关闭进程时批量写入；查询需要一致性时读前先 flush */
+  private pending: CallLogRow[] = []
+  private localSeq = 0
 
-  constructor(db: Database) {
+  constructor(db: Database, opts: { bufferSize?: number } = {}) {
     this.db = db
+    this.bufferSize = Math.max(1, Math.trunc(opts.bufferSize ?? 500))
   }
 
   append(row: NewCallLog): CallLogRow {
     const created = row.created_at ?? nowIso()
-    const { lastInsertRowid } = this.db.run(
-      `INSERT INTO api_call_logs (username, ip, source, action, status, in_band_error, in_band_reason, in_band_code,
-         latency_ms, created_at, keyword, book_name, chapter_title, book_ident, chapter_ident, media, result_count,
-         content_withheld, plugin_version)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      row.username, row.ip, row.source, row.action, row.status, boolInt(row.in_band_error), row.in_band_reason,
-      row.in_band_code, row.latency_ms, created, row.keyword, row.book_name, row.chapter_title, row.book_ident,
-      row.chapter_ident, row.media_type, row.result_count, boolInt(row.content_withheld), row.plugin_version,
-    )
-    // 聚合表：明细可以不永久留（MONITOR_RETENTION_DAYS），聚合要留下来回答"这个源稳不稳"
-    this.db.run(
-      `INSERT INTO api_call_stats (source, action, total, success, failed, total_latency_ms, max_latency_ms, updated_at)
-       VALUES (?,?,1,?,?,?,?,?)
-       ON CONFLICT(source, action) DO UPDATE SET
-         total = total + 1,
-         success = success + excluded.success,
-         failed = failed + excluded.failed,
-         total_latency_ms = total_latency_ms + excluded.total_latency_ms,
-         max_latency_ms = MAX(max_latency_ms, excluded.max_latency_ms),
-         updated_at = excluded.updated_at`,
-      row.source, row.action, row.status < 400 && !row.in_band_error ? 1 : 0, row.status >= 400 || row.in_band_error ? 1 : 0,
-      row.latency_ms, row.latency_ms, created,
-    )
-    return { ...row, id: lastInsertRowid, created_at: created }
+    const full: CallLogRow = { ...row, id: --this.localSeq, created_at: created }
+    this.pending.push(full)
+    // 先超过 500 条才整批落库（不是每条请求一次 INSERT）
+    if (this.pending.length > this.bufferSize) this.flush()
+    return full
+  }
+
+  /** 把内存批原子写入 api_call_logs + api_call_stats；失败时保留 pending 以便下次重试 */
+  flush(): number {
+    if (this.pending.length === 0) return 0
+    const batch = this.pending
+    this.db.tx(() => {
+      for (const row of batch) {
+        const created = row.created_at
+        this.db.run(
+          `INSERT INTO api_call_logs (username, ip, source, action, status, in_band_error, in_band_reason, in_band_code,
+             latency_ms, created_at, keyword, book_name, chapter_title, book_ident, chapter_ident, media, result_count,
+             content_withheld, plugin_version)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          row.username, row.ip, row.source, row.action, row.status, boolInt(row.in_band_error), row.in_band_reason,
+          row.in_band_code, row.latency_ms, created, row.keyword, row.book_name, row.chapter_title, row.book_ident,
+          row.chapter_ident, row.media_type, row.result_count, boolInt(row.content_withheld), row.plugin_version,
+        )
+        // 聚合表：明细可以不永久留（MONITOR_RETENTION_DAYS），聚合要留下来回答"这个源稳不稳"
+        this.db.run(
+          `INSERT INTO api_call_stats (source, action, total, success, failed, total_latency_ms, max_latency_ms, updated_at)
+           VALUES (?,?,1,?,?,?,?,?)
+           ON CONFLICT(source, action) DO UPDATE SET
+             total = total + 1,
+             success = success + excluded.success,
+             failed = failed + excluded.failed,
+             total_latency_ms = total_latency_ms + excluded.total_latency_ms,
+             max_latency_ms = MAX(max_latency_ms, excluded.max_latency_ms),
+             updated_at = excluded.updated_at`,
+          row.source, row.action, row.status < 400 && !row.in_band_error ? 1 : 0, row.status >= 400 || row.in_band_error ? 1 : 0,
+          row.latency_ms, row.latency_ms, created,
+        )
+      }
+    })
+    this.pending = []
+    return batch.length
   }
 
   page(q: CallLogQuery): CallLogPage {
+    this.flush()
     const page = Math.max(1, Math.trunc(q.page) || 1)
     const pageSize = Math.min(200, Math.max(1, Math.trunc(q.pageSize) || 20))
     const where: string[] = []
@@ -296,10 +319,11 @@ export class DbCallLogs implements CallLogStore {
   }
 
   count(): number {
-    return this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM api_call_logs')?.n ?? 0
+    const persisted = this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM api_call_logs')?.n ?? 0
+    return persisted + this.pending.length
   }
 
-  /** 接口监控：自 sinceIso 起的逐源/动作聚合（内存计数快照语义，重启后起点刷新） */
+  /** 接口监控：自 sinceIso 起的逐源/动作聚合（已落库 + 内存待落库批合并，实时读数不滞后） */
   windowStats(sinceIso: string): MonitorRow[] {
     const rows = this.db.all<Record<string, SqlValue>>(
       `SELECT source, action,
@@ -314,25 +338,66 @@ export class DbCallLogs implements CallLogStore {
         GROUP BY source, action ORDER BY total DESC`,
       sinceIso,
     )
-    return rows.map((r) => ({
-      source: String(r['source'] ?? ''),
-      action: String(r['action'] ?? ''),
-      total: Number(r['total'] ?? 0),
-      success: Number(r['success'] ?? 0),
-      failed: Number(r['failed'] ?? 0),
-      in_band_failed: Number(r['in_band_failed'] ?? 0),
-      total_latency_ms: Number(r['total_latency_ms'] ?? 0),
-      max_latency_ms: Number(r['max_latency_ms'] ?? 0),
-      last_called_at: String(r['last_called_at'] ?? ''),
-    }))
+    const acc = new Map<string, MonitorRow>()
+    for (const r of rows) {
+      const source = String(r['source'] ?? '')
+      const action = String(r['action'] ?? '')
+      acc.set(`${source}/${action}`, {
+        source,
+        action,
+        total: Number(r['total'] ?? 0),
+        success: Number(r['success'] ?? 0),
+        failed: Number(r['failed'] ?? 0),
+        in_band_failed: Number(r['in_band_failed'] ?? 0),
+        total_latency_ms: Number(r['total_latency_ms'] ?? 0),
+        max_latency_ms: Number(r['max_latency_ms'] ?? 0),
+        last_called_at: String(r['last_called_at'] ?? ''),
+      })
+    }
+    for (const r of this.pending) {
+      if (r.created_at < sinceIso) continue
+      const key = `${r.source}/${r.action}`
+      let row = acc.get(key)
+      if (!row) {
+        row = { source: r.source, action: r.action, total: 0, success: 0, failed: 0, in_band_failed: 0, total_latency_ms: 0, max_latency_ms: 0, last_called_at: r.created_at }
+        acc.set(key, row)
+      }
+      row.total++
+      if (r.status < 400 && !r.in_band_error) row.success++
+      else row.failed++
+      if (r.in_band_error) row.in_band_failed = (row.in_band_failed ?? 0) + 1
+      row.total_latency_ms += r.latency_ms
+      row.max_latency_ms = Math.max(row.max_latency_ms, r.latency_ms)
+      if (r.created_at > row.last_called_at) row.last_called_at = r.created_at
+    }
+    return [...acc.values()].sort((a, b) => b.total - a.total)
   }
 
-  /** 源/动作维度的读数（面板「监控」页与总览） */
+  /** 源/动作维度的读数（已落库聚合 + 内存待落库批；面板「监控」页与总览） */
   stats(): Array<Record<string, SqlValue>> {
-    return this.db.all<Record<string, SqlValue>>(
+    const rows = this.db.all<Record<string, SqlValue>>(
       `SELECT source, action, total, success, failed, total_latency_ms, max_latency_ms, updated_at
          FROM api_call_stats ORDER BY total DESC`,
     )
+    if (this.pending.length === 0) return rows
+    const acc = new Map<string, Record<string, SqlValue>>()
+    for (const r of rows) acc.set(`${String(r['source'] ?? '')}/${String(r['action'] ?? '')}`, { ...r })
+    for (const r of this.pending) {
+      const key = `${r.source}/${r.action}`
+      const ok = r.status < 400 && !r.in_band_error
+      let row = acc.get(key)
+      if (!row) {
+        row = { source: r.source, action: r.action, total: 0, success: 0, failed: 0, total_latency_ms: 0, max_latency_ms: 0, updated_at: r.created_at }
+        acc.set(key, row)
+      }
+      row['total'] = Number(row['total'] ?? 0) + 1
+      row['success'] = Number(row['success'] ?? 0) + (ok ? 1 : 0)
+      row['failed'] = Number(row['failed'] ?? 0) + (ok ? 0 : 1)
+      row['total_latency_ms'] = Number(row['total_latency_ms'] ?? 0) + r.latency_ms
+      row['max_latency_ms'] = Math.max(Number(row['max_latency_ms'] ?? 0), r.latency_ms)
+      if (String(row['updated_at'] ?? '') < r.created_at) row['updated_at'] = r.created_at
+    }
+    return [...acc.values()].sort((a, b) => Number(b['total'] ?? 0) - Number(a['total'] ?? 0))
   }
 
   /**
@@ -348,6 +413,7 @@ export class DbCallLogs implements CallLogStore {
   subjects(q: SubjectWindowQuery): SubjectItem[] {
     const dim = SUBJECT_DIM_COLUMNS[q.dim]
     if (!dim) return []
+    this.flush()
     const where: string[] = ['created_at >= ?']
     const params: SqlValue[] = [q.since]
     if (dim.onlyPresent) where.push(`${dim.column} <> ''`)
@@ -455,6 +521,7 @@ export class DbCallLogs implements CallLogStore {
    * 失败/带内失败五维本来就全空；用户自己关掉留存（withheld）也不进分母。
    */
   coverage(q: { since: string; source?: string }): SubjectCoverageRow[] {
+    this.flush()
     const where: string[] = ['created_at >= ?', "source NOT LIKE 'service:%'"]
     const params: SqlValue[] = [q.since]
     if (q.source) { where.push('source = ?'); params.push(q.source) }
@@ -488,6 +555,7 @@ export class DbCallLogs implements CallLogStore {
 
   /** 按天 × 源的调用趋势（面板趋势图；读的是明细，聚合表没有时间维度） */
   trend(days: number): Array<{ day: string; source: string; total: number; success: number; failed: number }> {
+    this.flush()
     const since = new Date(Date.now() - Math.max(1, days) * 86_400_000).toISOString()
     return this.db.all<{ day: string; source: string; total: number; success: number; failed: number }>(
       `SELECT substr(created_at, 1, 10) AS day, source,

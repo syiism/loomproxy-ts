@@ -23,6 +23,8 @@ export type MonitorRow = {
 
 export interface CallLogStore {
   append(row: NewCallLog): CallLogRow
+  /** 把内存缓冲批写进存储（内存实现可省略）；返回本次落库条数 */
+  flush?(): number
   page(q: CallLogQuery): CallLogPage
   count(): number
   /** 接口监控：自 sinceIso 起的逐源/动作聚合（对应 Go 的内存计数快照，重启后起点刷新） */

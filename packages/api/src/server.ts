@@ -134,6 +134,15 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
     }
     liveCalls.push(saved)
   })
+  // systemctl stop/restart 走 SIGTERM → shutdown registry → app.close()；关闭前把内存里未满 500 的批落库
+  app.addHook('onClose', async () => {
+    try {
+      const flushed = deps.callLogs?.flush?.() ?? 0
+      if (flushed > 0) deps.logger.info(`进程关闭前落库调用明细 ${flushed} 条`)
+    } catch (e) {
+      deps.logger.error(`进程关闭前落库调用明细失败: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  })
 
   // ledger/limiter 只 new 一次：控制面读数与数据面扣减必须看同一本账
   const ledger = deps.ledger ?? new Ledger()
