@@ -40,10 +40,10 @@
         <div class="font-mono text-xl font-medium" :style="{ color: rateColor(currentOverview.success_rate) }">{{ currentOverview.success_rate.toFixed(1) }}%</div>
         <div class="text-xs text-text-muted mt-1">成功 {{ currentOverview.success.toLocaleString() }} / 失败 {{ currentOverview.failed.toLocaleString() }}</div>
       </div>
-      <div class="card !p-4">
-        <div class="text-xs text-text-muted mb-1">失败请求</div>
-        <div class="font-mono text-xl font-medium" :style="currentOverview.failed > 0 ? 'color:rgb(var(--c-pale-red-fg))' : ''">{{ currentOverview.failed.toLocaleString() }}</div>
-        <div class="text-xs text-text-muted mt-1">其中带内失败 {{ currentOverview.in_band_failed.toLocaleString() }}</div>
+      <div class="card !p-4" :title="`常驻内存 RSS ${fmtBytes(overview.memory.rss)} · 堆 ${fmtBytes(overview.memory.heap_used)} / ${fmtBytes(overview.memory.heap_total)} · 外部 ${fmtBytes(overview.memory.external)}`">
+        <div class="text-xs text-text-muted mb-1">内存占用</div>
+        <div class="font-mono text-xl font-medium">{{ fmtBytes(overview.memory.rss) }}</div>
+        <div class="text-xs text-text-muted mt-1">堆 {{ fmtBytes(overview.memory.heap_used) }} / {{ fmtBytes(overview.memory.heap_total) }} · 运行 {{ fmtUptime(overview.memory.uptime_sec) }}</div>
       </div>
       <div class="card !p-4">
         <div class="text-xs text-text-muted mb-1">平均耗时</div>
@@ -233,6 +233,7 @@ const overview = ref({
     source: { total: 0, success: 0, failed: 0, success_rate: 0, items: 0 },
     service: { total: 0, success: 0, failed: 0, success_rate: 0, items: 0 },
   },
+  memory: { rss: 0, heap_total: 0, heap_used: 0, external: 0, uptime_sec: 0 },
 })
 const autoRefresh = ref(true)
 const resourceOptions = ref([])
@@ -291,6 +292,23 @@ const filteredItems = computed(() => {
 
 const rateColor = (r) => r >= 95 ? 'rgb(var(--c-pale-green-fg))' : r >= 80 ? 'rgb(var(--c-pale-yellow-fg))' : 'rgb(var(--c-pale-red-fg))'
 const statusColor = (s) => s >= 500 ? 'rgb(var(--c-pale-red-fg))' : s >= 400 ? 'rgb(var(--c-pale-yellow-fg))' : 'rgb(var(--c-pale-green-fg))'
+const fmtBytes = (n) => {
+  let v = Number(n || 0)
+  if (v < 1024) return `${Math.round(v)} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let i = -1
+  do { v /= 1024; i++ } while (v >= 1024 && i < units.length - 1)
+  return `${v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${units[i]}`
+}
+const fmtUptime = (sec) => {
+  const s = Math.max(0, Math.floor(Number(sec || 0)))
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (d > 0) return `${d}d ${h}h`
+  if (h > 0) return `${h}h ${m}m`
+  return `${m}m`
+}
 const inBandDetail = (r) => [r.in_band_reason, r.in_band_code].filter(Boolean).join('·')
 const detailOf = (r) => {
   const parts = []
@@ -319,6 +337,13 @@ const load = async (silent) => {
       by_kind: {
         source: bk.source || { total: 0, success: 0, failed: 0, success_rate: 0, items: 0 },
         service: bk.service || { total: 0, success: 0, failed: 0, success_rate: 0, items: 0 },
+      },
+      memory: {
+        rss: data.memory?.rss || 0,
+        heap_total: data.memory?.heap_total || 0,
+        heap_used: data.memory?.heap_used || 0,
+        external: data.memory?.external || 0,
+        uptime_sec: data.memory?.uptime_sec || 0,
       },
     }
   } catch (e) {

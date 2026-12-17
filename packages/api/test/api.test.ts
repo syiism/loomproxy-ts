@@ -350,9 +350,14 @@ test('/admin/monitor 回完整形状（面板 overview/items/recent），不是 
     const res = await app.inject({ method: 'GET', url: '/admin/monitor', headers: { authorization: `Bearer ${token}` } })
     assert.equal(res.statusCode, 200)
     const d = (res.json() as { data: Record<string, unknown> }).data
-    for (const k of ['started_at', 'total', 'success', 'failed', 'success_rate', 'lifetime_total', 'items', 'recent']) {
+    for (const k of ['started_at', 'total', 'success', 'failed', 'success_rate', 'lifetime_total', 'items', 'recent', 'memory']) {
       assert.ok(k in d, `monitor 缺字段 ${k}`)
     }
+    const mem = d['memory'] as Record<string, unknown>
+    for (const k of ['rss', 'heap_total', 'heap_used', 'external', 'uptime_sec']) {
+      assert.equal(typeof mem[k], 'number', `monitor memory 缺字段 ${k}`)
+    }
+    assert.ok(Number(mem['rss']) > 0, '内存占用必须是真实进程读数')
     assert.equal(typeof d['total'], 'number')
     assert.equal(typeof d['success_rate'], 'number')
     assert.ok(Array.isArray(d['items']))

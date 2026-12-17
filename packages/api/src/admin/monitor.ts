@@ -213,6 +213,7 @@ export function registerMonitorRoutes(app: FastifyInstance, deps: AdminContext):
     if (!(await guard(req, reply))) return
     const qs = req.query as Record<string, string>
     const { range, since } = monitorRange(qs['range'])
+    const mem = process.memoryUsage()
     return ok({
       started_at: since,
       range,
@@ -220,6 +221,14 @@ export function registerMonitorRoutes(app: FastifyInstance, deps: AdminContext):
       ...collectMonitor(deps, since),
       recent: recentCalls(deps),
       name_store_persistent: false,
+      memory: {
+        rss: mem.rss,
+        heap_total: mem.heapTotal,
+        heap_used: mem.heapUsed,
+        external: mem.external,
+        array_buffers: mem.arrayBuffers,
+        uptime_sec: Math.round(process.uptime()),
+      },
     })
   })
 
