@@ -49,8 +49,7 @@
       </div>
       <div v-else class="sm:hidden px-5 py-3 text-sm text-text-muted border-t border-border">暂无号记录</div>
 
-      <div class="table-wrap border-t border-border !rounded-none !border-0 hidden sm:block">
-        <table class="table-base">
+      <UiTable wrap-class="border-t border-border !rounded-none !border-0 hidden sm:block">
           <thead>
             <tr><th>标识</th><th>凭证字段</th><th>状态</th><th>周期额度</th><th>有效期至</th><th>备注</th></tr>
           </thead>
@@ -67,8 +66,7 @@
               <td colspan="6" class="text-sm text-text-muted">暂无号记录</td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
     </section>
   </div>
 </template>
@@ -79,6 +77,7 @@ import PageHeader from '../../components/PageHeader.vue'
 import UiSpinner from '../../components/UiSpinner.vue'
 import UiTag from '../../components/UiTag.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { fmtDate, revealObserve } from '../../utils.js'
 

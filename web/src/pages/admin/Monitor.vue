@@ -46,7 +46,7 @@
           {{ growth.scope }}
         </div>
         <div class="overflow-x-auto">
-          <table class="table-base">
+          <UiTable bare>
             <thead>
               <tr>
                 <th>表</th>
@@ -80,7 +80,7 @@
                 <td class="hidden sm:table-cell text-xs text-text-muted">{{ t.note }}</td>
               </tr>
             </tbody>
-          </table>
+          </UiTable>
         </div>
       </UiCollapse>
     </div>
@@ -133,7 +133,7 @@
             </div>
           </div>
           <div class="overflow-x-auto hidden sm:block">
-          <table class="table-base hidden sm:table">
+          <UiTable bare table-class="hidden sm:table">
             <thead>
               <tr><th>数据源 / 接口</th><th>明细</th><th v-for="c in COVERAGE_PCT_COLS" :key="c.k">{{ c.label }}</th></tr>
             </thead>
@@ -144,7 +144,7 @@
                 <td v-for="m in pctCells(r)" :key="m.k" class="font-mono text-xs" :style="m.bad ? 'color:#b1263a' : ''">{{ m.text }}<span v-if="m.bad" class="text-text-muted"> ·低</span></td>
               </tr>
             </tbody>
-          </table>
+          </UiTable>
           </div>
           <div class="text-xs text-text-muted mt-1.5">
             只统计 5 条以上的组合；search/explore 返回的是一批书，书名一栏留空是正常状态（所以不标红）。
@@ -161,8 +161,7 @@
         </div>
         <UiEmpty v-if="subjectItems.length === 0" title="该窗口内没有可统计的内容维度"
                  text="只有真正拿到响应、且源声明了媒介的调用才会入榜。" />
-        <div v-else class="table-wrap overflow-x-auto">
-          <table class="table-base">
+        <UiTable v-else wrap-class="overflow-x-auto">
             <thead>
               <tr><th>{{ subjectColumn }}</th><th>访问人数</th><th>请求数</th><th class="hidden md:table-cell">成功</th><th class="hidden md:table-cell">失败</th><th>成功率</th><th>平均耗时</th><th class="hidden md:table-cell">最大耗时</th><th class="hidden md:table-cell">0 结果</th><th class="hidden md:table-cell">数据源</th><th class="hidden md:table-cell">最近</th></tr>
             </thead>
@@ -184,8 +183,7 @@
                 <td class="hidden md:table-cell font-mono text-xs text-text-muted whitespace-nowrap">{{ s.last_called_at ? fmtDate(s.last_called_at) : '—' }}</td>
               </tr>
             </tbody>
-          </table>
-        </div>
+          </UiTable>
         <div class="text-xs text-text-muted mt-3 reveal">
           媒介为「未判定」表示源既没声明、响应也没给类型——补 SourceMeta 的 media_type 或 tab 声明即可归位。
           命名缓存当前 {{ subjectCache.books }} 本书名 / {{ subjectCache.chapters }} 条章节名。
@@ -212,8 +210,7 @@
            按「管理员在手机上是来做分诊的」定保留列——时间 / 调用者 / 数据源 / 接口 / 状态 / 内容词；
            IP、耗时、章节、媒介、结果、ID 这些次要列只在 ≥768px 显示，桌面端一个不少。
            先例是 admin/Users.vue:63 的 hidden md:table-cell。 -->
-      <div class="table-wrap reveal overflow-x-auto mb-8">
-        <table class="table-base">
+      <UiTable wrap-class="reveal overflow-x-auto mb-8">
           <thead>
             <tr><th>数据源</th><th>接口</th><th>总调用</th><th class="hidden md:table-cell">历史累计</th><th class="hidden md:table-cell">成功</th><th>失败</th><th>成功率</th><th>平均耗时</th><th class="hidden md:table-cell">最大耗时</th><th>最近调用</th></tr>
           </thead>
@@ -231,8 +228,7 @@
               <td class="font-mono text-xs text-text-muted">{{ fmtDate(r.last_called_at) }}</td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
 
       <div class="font-serif text-lg font-medium tracking-tight mb-3 reveal">最近调用</div>
       <!-- 窄屏回退（待办清单 P33）：一次调用一张卡，卡上只留分诊要看的那几件——
@@ -265,8 +261,7 @@
           </div>
         </div>
       </div>
-      <div class="table-wrap reveal overflow-x-auto mb-8 hidden sm:block">
-        <table class="table-base">
+      <UiTable wrap-class="reveal overflow-x-auto mb-8 hidden sm:block">
           <thead>
             <tr><th>时间</th><th>调用者</th><th class="hidden md:table-cell">IP</th><th>数据源</th><th>接口</th><th>状态</th><th class="hidden md:table-cell">耗时</th><th>搜索词</th><th>书名</th><th class="hidden md:table-cell">章节</th><th class="hidden md:table-cell">媒介</th><th class="hidden md:table-cell">结果</th></tr>
           </thead>
@@ -289,8 +284,7 @@
               <td class="hidden md:table-cell font-mono text-xs" :style="r.result_count === 0 ? 'color:rgb(var(--c-pale-yellow-fg))' : ''">{{ r.result_count }}</td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
     </template>
 
     <div class="flex flex-col sm:flex-row sm:items-center gap-3 mb-3 reveal flex-wrap">
@@ -342,8 +336,7 @@
           </div>
         </div>
       </div>
-    <div class="table-wrap reveal overflow-x-auto hidden sm:block">
-      <table class="table-base">
+    <UiTable wrap-class="reveal overflow-x-auto hidden sm:block">
         <thead>
           <tr><th class="hidden md:table-cell">ID</th><th>时间</th><th>调用者</th><th class="hidden md:table-cell">IP</th><th>数据源</th><th>接口</th><th>状态</th><th class="hidden md:table-cell">耗时</th><th>搜索词</th><th>书名</th><th class="hidden md:table-cell">章节</th><th class="hidden md:table-cell">媒介</th><th class="hidden md:table-cell">结果</th></tr>
         </thead>
@@ -370,8 +363,7 @@
             <td colspan="13" class="text-center text-sm text-text-muted py-6">暂无历史记录（调用超过 200 条后旧记录才会落库）</td>
           </tr>
         </tbody>
-      </table>
-    </div>
+      </UiTable>
     <UiPagination :page="historyPage" :total="historyTotal" :page-size="historyPageSize" @change="loadHistory" />
   </div>
 </template>
@@ -384,6 +376,7 @@ import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
 import UiPagination from '../../components/UiPagination.vue'
 import UiCollapse from '../../components/UiCollapse.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi, miscApi } from '../../api/index.js'
 import { fmtDate, toast, revealObserve } from '../../utils.js'
 

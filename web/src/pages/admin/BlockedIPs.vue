@@ -12,8 +12,7 @@
     <UiEmpty v-else-if="error" title="加载失败" :text="error" />
     <UiEmpty v-else-if="list.length === 0" title="黑名单为空" text="添加 IP 后，该地址的所有请求将被拒绝（403）。" />
     <template v-else>
-      <div class="table-wrap reveal overflow-x-auto">
-        <table class="table-base">
+      <UiTable wrap-class="reveal overflow-x-auto">
           <thead>
             <tr><th>ID</th><th>IP</th><th>来源</th><th>备注</th><th>拉黑时间</th><th>操作</th></tr>
           </thead>
@@ -29,8 +28,7 @@
               </td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
     </template>
 
     <!-- 登录限频锁定（待办清单 P40）：与上面那张表是两件事。
@@ -45,8 +43,7 @@
       <p v-else-if="attempts.length === 0" class="text-sm text-text-muted">
         当前没有锁定记录。读数只反映这个进程：重启即清零，也不代表「最近没人试过」。
       </p>
-      <div v-else class="table-wrap overflow-x-auto">
-        <table class="table-base">
+      <UiTable v-else wrap-class="overflow-x-auto">
           <thead>
             <tr><th>通道</th><th>IP</th><th>窗口内尝试</th><th class="hidden md:table-cell">失败连击</th><th>状态</th><th>操作</th></tr>
           </thead>
@@ -65,8 +62,7 @@
               </td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
     </div>
 
     <!-- 账号侧登录尝试（待办清单 P40① 要的那份材料）：**只读观察，一行处置都不做**。
@@ -81,8 +77,7 @@
       <p v-if="accounts.length === 0" class="text-sm text-text-muted">
         当前没有登录尝试的记录。读数只反映这个进程（重启即清零），保留窗口是一小时。
       </p>
-      <div v-else class="table-wrap overflow-x-auto">
-        <table class="table-base">
+      <UiTable v-else wrap-class="overflow-x-auto">
           <thead>
             <tr><th>登录标识</th><th>尝试</th><th>失败</th><th>不同 IP 数</th><th class="hidden md:table-cell">首次</th><th class="hidden md:table-cell">最近</th><th class="hidden md:table-cell">来源样本</th></tr>
           </thead>
@@ -102,8 +97,7 @@
               <td class="hidden md:table-cell font-mono text-xs text-text-muted">{{ (a.sample_ips || []).join(' ') }}</td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
       <p class="text-xs text-text-muted mt-2">
         这一列不做任何处置：账号侧要不要独立闸门还没拍（待办清单 P40①），这里只把判定要用的材料摆出来。
         「首次 / 最近」给的是跨度——次数相同、摊在三天里与挤在一分钟里是两件事，窄屏先收起来（≥768px 才显示）。
@@ -119,6 +113,7 @@ import PageHeader from '../../components/PageHeader.vue'
 import UiSpinner from '../../components/UiSpinner.vue'
 import UiTag from '../../components/UiTag.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { fmtDate, toast, revealObserve } from '../../utils.js'
 

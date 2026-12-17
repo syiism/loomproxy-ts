@@ -216,8 +216,7 @@
           </div>
         </div>
         <!-- 桌面端 -->
-        <div class="hidden sm:block table-wrap">
-          <table class="table-base">
+        <UiTable wrap-class="hidden sm:block">
             <thead>
               <tr><th>时间</th><th v-if="isAdmin">用户</th><th>数据源</th><th>接口</th><th class="text-right">消耗</th></tr>
             </thead>
@@ -230,8 +229,7 @@
                 <td class="font-mono text-xs">-{{ l.cost }}</td>
               </tr>
             </tbody>
-          </table>
-        </div>
+          </UiTable>
         <!-- 管理员视角收成「最近 5 条 + 跳转」：整表本来就是 /admin/usage-logs 的无筛选子集，
            在两页各显示一遍只会漂移（待办清单 P28·B1，收法照 P17）。普通用户仍看自己的全量分页。 -->
         <router-link v-if="isAdmin" to="/admin/usage-logs" class="inline-block mt-3 text-xs text-text-muted hover:text-text transition-colors">{{ logsTotal < 0 ? '条数不可用（本次读取失败）' : `共 ${logsTotal} 条` }} · 全部流水与筛选在「调用流水」页 ↗</router-link>
@@ -255,6 +253,7 @@ import UiSpinner from '../components/UiSpinner.vue'
 import UiEmpty from '../components/UiEmpty.vue'
 import UiCollapse from '../components/UiCollapse.vue'
 import UiPagination from '../components/UiPagination.vue'
+import UiTable from '../components/UiTable.vue'
 import { quotaApi, adminApi, userConfigApi } from '../api/index.js'
 import { fmtDate, revealObserve, quotaBand, remainingPct, quotaLitCount, QUOTA_DOT_CLASS, toast } from '../utils.js'
 

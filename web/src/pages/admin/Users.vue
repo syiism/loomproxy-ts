@@ -102,8 +102,7 @@
       </div>
 
       <!-- 桌面端表格 -->
-      <div class="hidden sm:block table-wrap reveal overflow-x-auto">
-        <table class="table-base">
+      <UiTable wrap-class="hidden sm:block reveal overflow-x-auto">
           <thead>
             <tr>
               <th>ID</th><th>用户名</th><th>邮箱</th><th>角色</th><th>套餐</th><th>状态</th>
@@ -152,8 +151,7 @@
               </td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
 
       <UiPagination :page="page" :total="total" :page-size="pageSize" @change="goPage" />
     </template>
@@ -268,8 +266,7 @@
             <button @click="refreshQuota" class="btn-ghost btn-sm self-start sm:self-auto whitespace-nowrap" :disabled="submitting">刷新额度</button>
           </div>
         </div>
-        <div class="table-wrap overflow-x-auto">
-        <table class="table-base w-full">
+        <UiTable wrap-class="overflow-x-auto" table-class="w-full">
           <thead>
             <tr><th>数据源</th><th>计划额度（剩余）</th><th>用户覆盖</th><th>生效额度</th><th>操作</th></tr>
           </thead>
@@ -312,8 +309,7 @@
               </td>
             </tr>
           </tbody>
-        </table>
-        </div>
+        </UiTable>
       </div>
     </UiModal>
 
@@ -335,6 +331,7 @@ import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
 import UiPagination from '../../components/UiPagination.vue'
 import UiCollapse from '../../components/UiCollapse.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { fmtDate, roleTone, statusTone, toast, revealObserve } from '../../utils.js'
 

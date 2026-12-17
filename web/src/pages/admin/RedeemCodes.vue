@@ -79,8 +79,7 @@
         </div>
       </div>
 
-      <div class="table-wrap reveal overflow-x-auto hidden sm:block">
-        <table class="table-base">
+      <UiTable wrap-class="reveal overflow-x-auto hidden sm:block">
           <thead>
             <tr><th><input type="checkbox" :checked="allUnusedSelected" @change="toggleSelectAll"></th><th>ID</th><th>卡密</th><th>套餐</th><th>天数</th><th>状态</th><th>批次</th><th>兑换用户</th><th>创建时间</th><th>操作</th></tr>
           </thead>
@@ -103,8 +102,7 @@
               </td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
       <UiPagination :page="page" :total="total" :page-size="pageSize" @change="loadList" />
     </template>
   </div>
@@ -119,6 +117,7 @@ import UiModal from '../../components/UiModal.vue'
 import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
 import UiPagination from '../../components/UiPagination.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { fmtDate, toast, revealObserve } from '../../utils.js'
 

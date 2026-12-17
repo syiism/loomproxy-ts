@@ -99,7 +99,7 @@
           <!-- 「周期」不再是一列：P70② 之后额度只有当日一个窗口，而一列永远相同的值不是信息
                ——表格的形式在暗示"每行可能不同"，而它不可能（待办清单 P96③，2026-10-07 拍：并进一句说明） -->
           <div class="px-4 pt-3 text-xs text-text-muted font-mono">限额均按日（当日只有一个窗口，没有第二种口径）</div>
-          <table class="table-base">
+          <UiTable bare>
             <thead>
               <tr><th>维度</th><th>目标</th><th>限额</th><th>操作</th></tr>
             </thead>
@@ -125,7 +125,7 @@
                 </td>
               </tr>
             </tbody>
-          </table>
+          </UiTable>
         </div>
 
         <div class="font-mono text-xs uppercase tracking-wider text-text-muted mb-3">授权数据源（批量）</div>
@@ -234,6 +234,7 @@ import UiTag from '../../components/UiTag.vue'
 import UiField from '../../components/UiField.vue'
 import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { statusTone, roleTone, toast, revealObserve } from '../../utils.js'
 

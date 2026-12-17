@@ -39,8 +39,7 @@
     <UiEmpty v-else-if="error" title="加载失败" :text="error" />
     <UiEmpty v-else-if="list.length === 0" title="暂无数据" text="没有匹配的用户。" />
     <template v-else>
-      <div class="table-wrap reveal overflow-x-auto">
-        <table class="table-base">
+      <UiTable wrap-class="reveal overflow-x-auto">
           <thead>
             <tr>
               <th>用户</th><th>套餐</th>
@@ -76,8 +75,7 @@
               </td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
       <p class="text-xs text-text-muted mt-3 leading-relaxed">
         「调用 IP」含用 API 密钥发起的调用（密钥调用归属到用户名下），所以它比「登录 IP」更能反映实际使用者；
         两者都只标红不处置。<span class="font-mono">api_keys</span> 表没有来源 IP 记录，
@@ -96,6 +94,7 @@ import UiTag from '../../components/UiTag.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
 import UiPagination from '../../components/UiPagination.vue'
 import UiSortHead from '../../components/UiSortHead.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { fmtDate, toast, revealObserve } from '../../utils.js'
 

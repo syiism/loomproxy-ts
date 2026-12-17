@@ -17,8 +17,7 @@
              text="这一页的流水没读到，不是没有记录。稍后刷新；服务端日志里有那一条 ERROR（读库失败，按空结果处理）。" />
     <UiEmpty v-else-if="list.length === 0" title="暂无流水记录" text="额度计费中间件启用后，这里将展示每次数据源调用的消耗明细。" />
     <template v-else>
-      <div class="table-wrap reveal overflow-x-auto">
-        <table class="table-base">
+      <UiTable wrap-class="reveal overflow-x-auto">
           <thead>
             <tr>          <th>ID</th><th>用户</th><th>数据源</th><th>接口</th><th>消耗</th><th>时间</th></tr>
           </thead>
@@ -34,8 +33,7 @@
               <td class="font-mono text-xs text-text-muted">{{ fmtDate(l.created_at) }}</td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
       <UiPagination :page="page" :total="total" :page-size="pageSize" @change="goPage" />
     </template>
   </div>
@@ -48,6 +46,7 @@ import UiTag from '../../components/UiTag.vue'
 import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
 import UiPagination from '../../components/UiPagination.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { fmtDate, revealObserve } from '../../utils.js'
 

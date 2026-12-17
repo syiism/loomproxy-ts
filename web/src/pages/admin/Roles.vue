@@ -32,8 +32,7 @@
       </div>
 
       <!-- 桌面端表格 -->
-      <div class="hidden sm:block table-wrap reveal">
-        <table class="table-base">
+      <UiTable wrap-class="hidden sm:block reveal">
           <thead>
             <tr><th>ID</th><th>代码</th><th>名称</th><th>说明</th><th>状态</th><th>操作</th></tr>
           </thead>
@@ -52,8 +51,7 @@
               </td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </UiTable>
     </template>
 
     <!-- 新建/编辑角色 -->
@@ -92,6 +90,7 @@ import UiTag from '../../components/UiTag.vue'
 import UiField from '../../components/UiField.vue'
 import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { roleTone, statusTone, toast, revealObserve } from '../../utils.js'
 

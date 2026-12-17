@@ -1,5 +1,8 @@
 <template>
-  <div :class="['table-wrap', wrapClass]">
+  <table v-if="bare" class="table-base" :class="tableClass">
+    <slot />
+  </table>
+  <div v-else :class="['table-wrap', wrapClass]">
     <table class="table-base" :class="tableClass">
       <slot />
     </table>
@@ -10,5 +13,6 @@
 defineProps({
   wrapClass: { type: String, default: 'reveal' },
   tableClass: { type: String, default: '' },
+  bare: { type: Boolean, default: false },
 })
 </script>
