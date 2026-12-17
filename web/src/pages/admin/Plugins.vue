@@ -131,7 +131,7 @@ const act = async (ext, action) => {
   busy.value = ext.id + ':' + action
   notice.value = ''
   try {
-    const r = await adminApi.extensionAction(ext.kind, ext.id, action)
+    const r = (await adminApi.extensionAction(ext.kind, ext.id, action)) ?? {}
     notice.value = r.version ? `${ext.id} → ${r.version}（世代 ${r.generation}）` : `${ext.id} → ${r.state || action}`
     toast('已生效', 'success')
     await load()

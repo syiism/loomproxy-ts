@@ -13,18 +13,13 @@
         >{{ t.label }}</button>
       </div>
       <button class="btn-ghost btn-sm" @click="load">刷新</button>
-      <template v-if="tab === 'source'">
-        <button class="btn-primary btn-sm" @click="openCreateSource">新增数据源</button>
-        <button class="btn-ghost btn-sm" @click="openCreateGroup">新增分组</button>
-        <button class="btn-ghost btn-sm" @click="openCreateSchedule">新增定时</button>
-      </template>
       <span v-if="notice" class="text-xs text-text-muted">{{ notice }}</span>
     </div>
 
     <UiSpinner v-if="loading" />
     <UiEmpty v-else-if="error" title="加载失败" :text="error" />
     <UiEmpty v-else-if="resources.length === 0" :title="tab === 'service' ? '暂无服务资源' : '暂无源资源'"
-      :text="tab === 'service' ? '在「扩展包」上传 kind=service 的 zip 包后，服务资源会自动出现在这里。' : '先在扩展包中装载源插件，或点击「新增数据源」登记配置位。'" />
+      :text="tab === 'service' ? '在「扩展包」上传 kind=service 的 zip 包后，服务资源会自动出现在这里。' : '在「扩展包」中装载源插件后，源资源会自动出现在这里。'" />
 
     <template v-else>
       <UiTable table-class="min-w-[1200px]">
@@ -184,17 +179,6 @@
       <pre v-else class="p-4 bg-surface-alt border border-border rounded-lg font-mono text-xs overflow-x-auto whitespace-pre-wrap">{{ diagText }}</pre>
     </UiModal>
 
-    <UiModal v-model:open="createSourceOpen" title="新增数据源" @confirm="createSource" :confirm-loading="creatingSource" confirm-text="创建">
-      <div class="space-y-3">
-        <div><label class="label">标识名 *</label><input v-model="createSourceForm.name" class="input font-mono" placeholder="如: my_novel" maxlength="64"></div>
-        <div><label class="label">显示名称 *</label><input v-model="createSourceForm.display_name" class="input" maxlength="128"></div>
-        <div><label class="label">分类 *</label><input v-model="createSourceForm.category" class="input" placeholder="如: novel" maxlength="32"></div>
-        <div><label class="label">描述</label><textarea v-model="createSourceForm.description" class="input" rows="2"></textarea></div>
-        <div><label class="label">排序</label><input v-model.number="createSourceForm.sort_order" type="number" class="input w-28 font-mono" min="0"></div>
-        <div class="flex items-center gap-2"><input v-model="createSourceForm.status" type="checkbox" class="checkbox" id="newSrcEnabled"><label for="newSrcEnabled" class="text-sm">启用</label></div>
-      </div>
-    </UiModal>
-
     <UiModal v-model:open="groupOpen" :title="groupEditingId ? '编辑分组' : '新增分组'" @confirm="saveGroup" :confirm-loading="savingGroup" confirm-text="保存">
       <div class="space-y-3">
         <div><label class="label">组名 *</label><input v-model="groupForm.name" class="input" maxlength="64"></div>
@@ -272,10 +256,6 @@ const saving = ref(false)
 const diagOpen = ref(false)
 const diagLoading = ref(false)
 const diagText = ref('')
-
-const createSourceOpen = ref(false)
-const creatingSource = ref(false)
-const createSourceForm = ref({ name: '', display_name: '', category: '', description: '', sort_order: 0, status: true })
 
 const groupOpen = ref(false)
 const groupEditingId = ref(null)
@@ -404,28 +384,6 @@ const removeSource = async (r) => {
     await load()
   } catch (e) {
     toast(e.message, 'error')
-  }
-}
-
-const openCreateSource = () => {
-  createSourceForm.value = { name: '', display_name: '', category: '', description: '', sort_order: 0, status: true }
-  createSourceOpen.value = true
-}
-const createSource = async () => {
-  if (!createSourceForm.value.name || !createSourceForm.value.display_name) {
-    toast('请填写标识名和显示名称', 'error')
-    return
-  }
-  creatingSource.value = true
-  try {
-    await adminApi.createDataSource({ ...createSourceForm.value, status: createSourceForm.value.status ? 1 : 0 })
-    toast('已创建数据源配置位', 'success')
-    createSourceOpen.value = false
-    await load()
-  } catch (e) {
-    toast(e.message, 'error')
-  } finally {
-    creatingSource.value = false
   }
 }
 

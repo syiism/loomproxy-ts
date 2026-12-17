@@ -22,7 +22,7 @@
         <thead>
           <tr>
             <th>操作</th><th>资源</th><th>入口</th><th>鉴权</th>
-            <th>单次消耗</th><th>限流</th><th>状态</th><th>操作</th>
+            <th>单次消耗</th><th>限流（次/秒）</th><th>状态</th><th>操作</th>
           </tr>
         </thead>
         <tbody>
@@ -126,8 +126,11 @@ const detailText = ref('')
 
 const formatRate = (r) => {
   if (!r || r.mode === 'none') return '不限'
-  if (r.mode === 'window') return `${r.count} 次 / ${Math.round((r.window_ms || 60000) / 1000)} 秒`
-  if (r.mode === 'interval') return `每 ${Math.round((r.interval_ms || 0) / 1000)} 秒 1 次`
+  if (r.mode === 'window') {
+    if (!r.count || r.count <= 0) return '不限'
+    return `${r.count}/${Math.max(1, Math.round((r.window_ms || 60000) / 1000))}`
+  }
+  if (r.mode === 'interval') return `1/${Math.max(1, Math.round((r.interval_ms || 0) / 1000))}`
   return '不限'
 }
 

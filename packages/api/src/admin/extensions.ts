@@ -370,11 +370,11 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
   for (const action of ['reload', 'enable', 'disable', 'unload', 'register'] as const) {
     app.post(`/admin/extensions/:id/${action}`, async (req, reply) => {
       const { id } = req.params as { id: string }
-      await actionOf(req, reply, undefined, id, action)
+      return actionOf(req, reply, undefined, id, action)
     })
     app.post(`/admin/extensions/:kind/:id/${action}`, async (req, reply) => {
       const { kind, id } = req.params as { kind: string; id: string }
-      await actionOf(req, reply, kind, id, action)
+      return actionOf(req, reply, kind, id, action)
     })
   }
 
