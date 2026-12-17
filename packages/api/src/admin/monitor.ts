@@ -216,12 +216,6 @@ export function registerMonitorRoutes(app: FastifyInstance, deps: AdminContext):
     )
   })
 
-  app.post('/admin/monitor/reset', async (req, reply) => {
-    if (!(await guard(req, reply))) return
-    stores.callLogs?.clear()
-    return ok({})
-  })
-
   // 服务端现出一份独立报表（内存渲染、不落盘）：概览、趋势、接口排行、内容维度都并进这里，
   // 运维可以整页导出/发人；面板「内容维度」标签退役后数据从这里看。
   app.get('/admin/monitor/report.html', async (req, reply) => {

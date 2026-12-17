@@ -211,7 +211,7 @@ Monitor 早于 Access/Billing/RateLimit；IPBlock 晚于 CORS；RequiredParams �
 | 套餐与限额 | `GET/POST /quotas/plans`、`PATCH/DELETE /quotas/plans/:id`、`GET /quotas/plans/:id/{limits,data-sources}`、`POST /quotas/plans/:id/{data-sources,data-sources/batch,sources,clone-sources}`、`DELETE /quotas/plans/:id/data-sources/:ds_id`、`POST /quotas/limits`、`PUT/DELETE /quotas/limits/:id` |
 | 接口成本 | `GET /quota-costs`、`PUT /quota-costs/:id`、`GET /quota-costs/plans`、`PUT /quota-costs/plans/:id`、`POST /quota-costs/plans/upsert` |
 | 用量流水 | `GET /usage-logs` |
-| 监控 | `GET /monitor`、`GET /monitor/history`（**TS 已落地**，多一个 `plugin_version` 筛选）、`GET /monitor/trend`、`GET /monitor/report.html`（含内容维度榜与覆盖率）、`POST /monitor/reset`、`POST /monitor/backfill-subjects` |
+| 监控 | `GET /monitor`、`GET /monitor/history`（**TS 已落地**，多一个 `plugin_version` 筛选）、`GET /monitor/trend`、`GET /monitor/report.html`（含内容维度榜与覆盖率）、`POST /monitor/backfill-subjects` |
 | 号池 | `GET /pools`（`pool.StatusAll()`，凭证只列键名） |
 | 卡密 | `GET/POST /redeem-codes`、`POST /redeem-codes/:id/revoke`、`POST /redeem-codes/revoke-selected`、`DELETE /redeem-codes/batch/:batch_no` |
 | 源配置/分组/定时 | `GET/PUT /source-configs`；`GET/POST /source-groups`、`PATCH/DELETE /source-groups/:id`、`PUT /source-groups/:id/members`、`POST /source-groups/:id/apply-limits`；`GET/POST /source-schedules`、`PATCH/DELETE /source-schedules/:id` |

@@ -140,7 +140,6 @@ export const adminApi = {
   rankBoards: ({ days = 7, source, media } = {}) =>
     request('/rank/boards', { query: { days, source: source || undefined, media: media || undefined } }),
   listPools: () => request('/admin/pools'),
-  resetMonitor: () => request('/admin/monitor/reset', { method: 'POST' }),
   getMonitorHistory: ({ page = 1, pageSize = 20, source, kind, failed, username, action, keyword, bookName, chapterTitle, mediaType, inBandCode, pluginVersion } = {}) =>
     request('/admin/monitor/history', {
       query: {
