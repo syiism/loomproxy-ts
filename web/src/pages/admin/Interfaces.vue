@@ -18,8 +18,7 @@
     <UiEmpty v-else-if="error" title="加载失败" :text="error" />
     <UiEmpty v-else-if="operations.length === 0" title="暂无操作" text="扩展包装载后，其声明的动作/端点会自动出现在这里。" />
 
-    <div v-else class="table-wrap reveal">
-      <table class="table-base min-w-[1080px]">
+    <UiTable v-else table-class="min-w-[1080px]">
         <thead>
           <tr>
             <th>操作</th><th>资源</th><th>入口</th><th>鉴权</th>
@@ -53,8 +52,7 @@
             </td>
           </tr>
         </tbody>
-      </table>
-    </div>
+    </UiTable>
 
     <UiModal v-model:open="editOpen" title="编辑操作策略" @confirm="saveEdit" :confirm-loading="saving" confirm-text="保存">
       <div v-if="editingOp" :key="editingOp.id" class="space-y-4">
@@ -105,6 +103,7 @@ import UiTag from '../../components/UiTag.vue'
 import UiModal from '../../components/UiModal.vue'
 import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { toast, revealObserve } from '../../utils.js'
 

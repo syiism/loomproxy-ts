@@ -95,7 +95,7 @@
         </div>
         <!-- 这张表同样要封顶：一个源一行时它能长过整个弹窗，把下面的「批量授权」顶出视口。
              封顶之后纵向口在自己身上，sticky 表头才有可钉的位置（吸顶的另一半，见 styles.css 那条注释）。 -->
-        <div v-else class="border border-border rounded-lg overflow-x-hidden overflow-y-auto max-h-72 mb-5">
+        <div v-else class="border border-border rounded-lg overflow-x-auto overflow-y-auto max-h-72 mb-5">
           <!-- 「周期」不再是一列：P70② 之后额度只有当日一个窗口，而一列永远相同的值不是信息
                ——表格的形式在暗示"每行可能不同"，而它不可能（待办清单 P96③，2026-10-07 拍：并进一句说明） -->
           <div class="px-4 pt-3 text-xs text-text-muted font-mono">限额均按日（当日只有一个窗口，没有第二种口径）</div>

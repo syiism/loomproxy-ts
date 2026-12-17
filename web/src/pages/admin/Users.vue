@@ -268,6 +268,7 @@
             <button @click="refreshQuota" class="btn-ghost btn-sm self-start sm:self-auto whitespace-nowrap" :disabled="submitting">刷新额度</button>
           </div>
         </div>
+        <div class="table-wrap overflow-x-auto">
         <table class="table-base w-full">
           <thead>
             <tr><th>数据源</th><th>计划额度（剩余）</th><th>用户覆盖</th><th>生效额度</th><th>操作</th></tr>
@@ -312,6 +313,7 @@
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
     </UiModal>
 

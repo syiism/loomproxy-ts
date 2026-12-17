@@ -86,7 +86,7 @@
      量它的脚本：scripts/header-geometry-probe.mjs（带 STICKY=1 时这一条是硬要求）。 */
   /* 表头不换行：表格列多时 auto layout 会优先压表头，中文表头被挤成竖排；
      现在表头保持单行，宽度不够时由 .table-wrap 横向滚动。 */
-  .table-base th { @apply font-mono text-xs uppercase tracking-wider text-text-muted px-3 md:px-5 py-3 md:py-4 text-left font-medium bg-surface-alt whitespace-nowrap; min-width: max-content; position: sticky; top: 0; z-index: 5; }
+  .table-base th { @apply font-mono text-xs uppercase tracking-wider text-text-muted px-3 md:px-5 py-3 md:py-4 text-left font-semibold bg-surface-alt whitespace-nowrap; min-width: max-content; position: sticky; top: 0; z-index: 5; }
   .table-base td { @apply px-3 md:px-5 py-3 md:py-4; }
   .table-base tbody tr { @apply border-b border-border last:border-b-0 hover:bg-surface-alt/50 transition-colors; }
 

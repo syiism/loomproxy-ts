@@ -27,8 +27,7 @@
       :text="tab === 'service' ? '在「扩展包」上传 kind=service 的 zip 包后，服务资源会自动出现在这里。' : '先在扩展包中装载源插件，或点击「新增数据源」登记配置位。'" />
 
     <template v-else>
-      <div class="table-wrap reveal">
-        <table class="table-base min-w-[1200px]">
+      <UiTable table-class="min-w-[1200px]">
           <thead>
             <tr>
               <th>{{ tab === 'service' ? '服务' : '数据源' }}</th><th>标识</th><th>状态</th>
@@ -91,8 +90,7 @@
               </td>
             </tr>
           </tbody>
-        </table>
-      </div>
+      </UiTable>
 
       <!-- 源资源的分组与定时：与资源列表同一页统一管理 -->
       <template v-if="tab === 'source'">
@@ -103,9 +101,8 @@
           </div>
           <p class="text-xs text-text-muted mb-4">分组是归类标签，不参与额度、计费、限速；可在上方资源表直接切换源所属分组。</p>
           <UiEmpty v-if="groups.length === 0" title="暂无分组" text="删除分组不会删除数据源，成员回落到未分组。" />
-          <div v-else class="table-wrap">
-            <table class="table-base">
-              <thead><tr><th>分组</th><th>说明</th><th>成员</th><th>状态</th><th>操作</th></tr></thead>
+          <UiTable v-else wrap-class="">
+            <thead><tr><th>分组</th><th>说明</th><th>成员</th><th>状态</th><th>操作</th></tr></thead>
               <tbody>
                 <tr v-for="g in groups" :key="g.id">
                   <td class="font-serif text-base font-medium tracking-tight">{{ g.name }}</td>
@@ -121,8 +118,7 @@
                   </td>
                 </tr>
               </tbody>
-            </table>
-          </div>
+          </UiTable>
         </section>
 
         <section class="mt-10">
@@ -132,9 +128,8 @@
           </div>
           <p class="text-xs text-text-muted mb-4">到点把数据源置为启用，出时段后还原成进时段前的状态；判定每 30 秒一轮。</p>
           <UiEmpty v-if="schedules.length === 0" title="暂无定时规则" text="新增一条：选数据源，再选「每天时段」或「一次性」。" />
-          <div v-else class="table-wrap">
-            <table class="table-base">
-              <thead><tr><th>数据源</th><th>时段</th><th>状态</th><th>操作</th></tr></thead>
+          <UiTable v-else wrap-class="">
+            <thead><tr><th>数据源</th><th>时段</th><th>状态</th><th>操作</th></tr></thead>
               <tbody>
                 <tr v-for="s in schedules" :key="s.id">
                   <td>
@@ -152,8 +147,7 @@
                   </td>
                 </tr>
               </tbody>
-            </table>
-          </div>
+          </UiTable>
         </section>
       </template>
     </template>
@@ -250,6 +244,7 @@ import UiTag from '../../components/UiTag.vue'
 import UiModal from '../../components/UiModal.vue'
 import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { toast, revealObserve } from '../../utils.js'
 

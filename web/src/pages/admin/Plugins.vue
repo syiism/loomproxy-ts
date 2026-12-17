@@ -42,8 +42,7 @@
       text="扩展包目录为空：上传开发者提供的源插件包或服务接口包即可热装载。"
     />
 
-    <div v-else class="table-wrap reveal">
-      <table class="table-base">
+    <UiTable v-else>
         <thead>
           <tr>
             <th>类型</th><th>标识</th><th>版本</th><th>状态</th><th>操作数</th>
@@ -86,8 +85,7 @@
             </td>
           </tr>
         </tbody>
-      </table>
-    </div>
+    </UiTable>
   </div>
 </template>
 
@@ -97,6 +95,7 @@ import PageHeader from '../../components/PageHeader.vue'
 import UiSpinner from '../../components/UiSpinner.vue'
 import UiEmpty from '../../components/UiEmpty.vue'
 import UiTag from '../../components/UiTag.vue'
+import UiTable from '../../components/UiTable.vue'
 import { adminApi } from '../../api/index.js'
 import { toast, revealObserve } from '../../utils.js'
 

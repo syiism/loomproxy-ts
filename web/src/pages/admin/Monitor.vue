@@ -132,6 +132,7 @@
               </div>
             </div>
           </div>
+          <div class="overflow-x-auto hidden sm:block">
           <table class="table-base hidden sm:table">
             <thead>
               <tr><th>数据源 / 接口</th><th>明细</th><th v-for="c in COVERAGE_PCT_COLS" :key="c.k">{{ c.label }}</th></tr>
@@ -144,6 +145,7 @@
               </tr>
             </tbody>
           </table>
+          </div>
           <div class="text-xs text-text-muted mt-1.5">
             只统计 5 条以上的组合；search/explore 返回的是一批书，书名一栏留空是正常状态（所以不标红）。
             失败 = HTTP 层失败 + 带内失败；带内失败指 HTTP 200 但正文是错误载荷（Legado 书源对参数缺失/上游失败的传统写法）。
