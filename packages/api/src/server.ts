@@ -27,7 +27,8 @@ import type { LegacyCommentService } from './legacy-comment.ts'
 import { createGatewayHandler, registerLegacyCommentService } from './service-dispatch.ts'
 import { Ledger, RateLimiter } from '@loomproxy/gate'
 import type { Pool } from '@loomproxy/pool'
-import { callMetaOf, toCallLogRow } from './calls.ts'
+import { callMetaOf, LiveCallBuffer, toCallLogRow } from './calls.ts'
+import type { CallLogRow } from '@loomproxy/contract'
 import { createDispatcher } from './dispatch.ts'
 import { isPanelDocument, registerWebRoutes } from './web.ts'
 import { registerControlRoutes } from './routes.ts'
@@ -118,10 +119,20 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
     // 平台时区：面板 fmtDate 据此显示时间（UTC+8），与浏览器所在时区无关
     reply.header('x-tz-offset', String(deps.config.tzOffsetHours))
   })
+  const liveCalls = new LiveCallBuffer(500)
   app.addHook('onResponse', async (req, reply) => {
     const meta = callMetaOf(req)
     if (!meta || !deps.callLogs) return
-    deps.callLogs.append(toCallLogRow(meta, reply.statusCode, new Date().toISOString()))
+    const row = toCallLogRow(meta, reply.statusCode, new Date().toISOString())
+    let saved: CallLogRow
+    try {
+      saved = deps.callLogs.append(row)
+    } catch (e) {
+      // 落库失败不能影响已完成的响应；内存实时批仍要留下这一条
+      deps.logger.error(`调用明细落库失败: ${e instanceof Error ? e.message : String(e)}`)
+      saved = { ...row, id: liveCalls.nextSyntheticId() }
+    }
+    liveCalls.push(saved)
   })
 
   // ledger/limiter 只 new 一次：控制面读数与数据面扣减必须看同一本账
@@ -135,6 +146,7 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
     config: deps.config,
     host: deps.host,
     dataSources: deps.dataSources,
+    liveCalls,
     ledger,
     limiter,
     ...(deps.users ? { users: deps.users } : {}),

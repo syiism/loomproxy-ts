@@ -9,7 +9,7 @@ import type { SourceHost } from '@loomproxy/source-host'
 import type { ApiStores } from '../stores.ts'
 import type { Ledger } from '@loomproxy/gate'
 
-export type Deps = { config: Config; stores: ApiStores; dataSources?: DataSourceStore; host?: SourceHost; ledger?: Ledger; limiter?: import('@loomproxy/gate').RateLimiter }
+export type Deps = { config: Config; stores: ApiStores; dataSources?: DataSourceStore; host?: SourceHost; ledger?: Ledger; limiter?: import('@loomproxy/gate').RateLimiter; liveCalls?: import('../calls.ts').LiveCallBuffer }
 
 export type AdminContext = Deps & {
   unavailable: (reply: FastifyReply, msg: string) => void

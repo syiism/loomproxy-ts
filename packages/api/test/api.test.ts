@@ -423,6 +423,34 @@ test('接口监控同时统计数据源与服务接口，并可按类型筛选',
   }
 })
 
+test('调用明细实时视图读内存最近批（落库失败也在），历史视图仍读数据库', async () => {
+  const { app, root, callLogs } = await makeApp()
+  try {
+    const H = { authorization: `Bearer ${adminToken()}` }
+    await app.inject({ method: 'GET', url: '/demo_one/search?key=live-1' })
+    const live1 = await app.inject({ method: 'GET', url: '/admin/monitor/history?live=1', headers: H })
+    assert.equal(live1.statusCode, 200)
+    const d1 = (live1.json() as { data: { live: boolean; capacity: number; total: number; list: Array<Record<string, unknown>> } }).data
+    assert.equal(d1.live, true)
+    assert.ok(d1.capacity > 0)
+    assert.equal(d1.total, 1)
+    assert.equal(d1.list[0]!['source'], 'demo_one')
+
+    // 模拟落库失败：内存实时批仍保留这次调用，落库视图看不到
+    callLogs.append = () => { throw new Error('disk full') }
+    await app.inject({ method: 'GET', url: '/demo_one/search?key=live-2' })
+    const live2 = await app.inject({ method: 'GET', url: '/admin/monitor/history?live=1&keyword=live-2', headers: H })
+    const d2 = (live2.json() as { data: { total: number; list: Array<Record<string, unknown>> } }).data
+    assert.equal(d2.total, 1, '内存实时批要包含落库失败的最新调用')
+    assert.equal(d2.list[0]!['keyword'], 'live-2')
+    const persisted = await app.inject({ method: 'GET', url: '/admin/monitor/history?keyword=live-2', headers: H })
+    assert.equal((persisted.json() as { data: { total: number } }).data.total, 0, '落库明细仍只读数据库')
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('必填参数缺失 → 400 信封（不许落到源的带内错误）', async () => {
   const { app, root } = await makeApp()
   try {

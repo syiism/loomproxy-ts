@@ -16,6 +16,31 @@ export type CallMeta = {
 
 const metas = new WeakMap<FastifyRequest, CallMeta>()
 
+/** 进程内最近调用环：调用明细的「实时」视图读这里，不依赖落库查询/写盘延迟；重启清空。 */
+export class LiveCallBuffer {
+  private readonly rows: CallLogRow[] = []
+  private syntheticId = 0
+  readonly capacity: number
+
+  constructor(capacity = 500) {
+    this.capacity = Math.max(1, capacity)
+  }
+
+  push(row: CallLogRow): void {
+    this.rows.push(row)
+    if (this.rows.length > this.capacity) this.rows.splice(0, this.rows.length - this.capacity)
+  }
+
+  /** 最新在前（与 /admin/monitor/history 的 id DESC 同序） */
+  list(): CallLogRow[] {
+    return this.rows.slice().reverse()
+  }
+
+  nextSyntheticId(): number {
+    return --this.syntheticId
+  }
+}
+
 export function trackCall(req: FastifyRequest, meta: CallMeta): void {
   metas.set(req, meta)
 }

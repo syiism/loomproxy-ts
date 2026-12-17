@@ -17,6 +17,8 @@ export type RouteDeps = {
   /** 内存账本（与 dispatch 同一个实例）：总览的「扣减冷却」读数从这里取 */
   ledger?: Ledger
   limiter?: RateLimiter
+  /** 内存实时调用批：调用明细「实时」视图与 recent 读数读它 */
+  liveCalls?: import('./calls.ts').LiveCallBuffer
   users?: ApiStores['users']
   roles?: ApiStores['roles']
   plans?: ApiStores['plans']
@@ -62,6 +64,13 @@ export function registerControlRoutes(app: FastifyInstance, deps: RouteDeps): vo
   }
   registerSourceRoutes(app, { config: deps.config, host: deps.host, dataSources: deps.dataSources, stores })
   registerAuthRoutes(app, { config: deps.config, stores })
-  registerAdminRoutes(app, { config: deps.config, stores, dataSources: deps.dataSources, host: deps.host, ...(deps.ledger ? { ledger: deps.ledger } : {}) })
+  registerAdminRoutes(app, {
+    config: deps.config,
+    stores,
+    dataSources: deps.dataSources,
+    host: deps.host,
+    ...(deps.liveCalls ? { liveCalls: deps.liveCalls } : {}),
+    ...(deps.ledger ? { ledger: deps.ledger } : {}),
+  })
 }
 

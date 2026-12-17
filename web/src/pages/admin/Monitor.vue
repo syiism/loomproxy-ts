@@ -119,6 +119,10 @@
     <!-- 调用明细 -->
     <template v-else-if="activeTab === 'calls'">
       <div class="reveal flex flex-wrap items-center gap-2 mb-3">
+        <div class="flex items-center gap-1">
+          <button @click="setHistoryMode('live')" :class="historyMode === 'live' ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'">实时调用</button>
+          <button @click="setHistoryMode('history')" :class="historyMode === 'history' ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'">落库明细</button>
+        </div>
         <select v-model="historyFilter.source" class="input input-sm sm:w-44" @change="loadHistory(1)">
           <option value="">全部资源</option>
           <option v-for="o in resourceOptions" :key="o.code" :value="o.code">{{ o.name }}（{{ o.kind === 'service' ? '服务' : '数据源' }}）</option>
@@ -171,7 +175,12 @@
           </tr>
         </tbody>
       </UiTable>
-      <div class="text-xs text-text-muted mb-3">明细保留期由 MONITOR_RETENTION_DAYS 决定（默认永久）；搜索词与书名属用户阅读内容，仅管理员可见。</div>
+      <div class="text-xs text-text-muted mb-3">
+        <template v-if="historyMode === 'live'">
+          实时调用取自内存最近 {{ liveCapacity }} 条（本次进程启动后，重启清零），不依赖落库查询，每 3 秒自动刷新；查看持久历史请切换「落库明细」。
+        </template>
+        <template v-else>明细保留期由 MONITOR_RETENTION_DAYS 决定（默认永久）；搜索词与书名属用户阅读内容，仅管理员可见。</template>
+      </div>
       <UiPagination :page="historyPage" :total="historyTotal < 0 ? 0 : historyTotal" :page-size="historyPageSize" @change="loadHistory" />
     </template>
   </div>
@@ -228,7 +237,9 @@ const historyPage = ref(1)
 const historyTotal = ref(0)
 const historyPageSize = 20
 const historyFilter = ref({ source: '', failed: '', username: '', keyword: '' })
-const AUTO_REFRESH_MS = 5000
+const historyMode = ref('live')
+const liveCapacity = ref(500)
+const AUTO_REFRESH_MS = 3000
 let timer = null
 
 const resourceNameMap = computed(() => new Map(resourceOptions.value.map((o) => [o.code, o.name])))
@@ -320,6 +331,7 @@ const loadHistory = async (page = historyPage.value, silent = false) => {
     const data = await adminApi.getMonitorHistory({
       page,
       pageSize: historyPageSize,
+      live: historyMode.value === 'live',
       source: f.source || undefined,
       kind: kindFilter.value === 'all' ? undefined : kindFilter.value,
       failed: f.failed === '' ? undefined : f.failed === '1',
@@ -329,6 +341,7 @@ const loadHistory = async (page = historyPage.value, silent = false) => {
     history.value = data.list || []
     historyTotal.value = data.total || 0
     historyPage.value = data.page || 1
+    if (data.capacity) liveCapacity.value = data.capacity
     nextTick(revealObserve)
   } catch (e) {
     if (silent) return
@@ -354,6 +367,12 @@ const startAutoRefresh = () => {
 
 const resetHistoryFilter = () => {
   historyFilter.value = { source: '', failed: '', username: '', keyword: '' }
+  loadHistory(1)
+}
+
+const setHistoryMode = (mode) => {
+  if (historyMode.value === mode) return
+  historyMode.value = mode
   loadHistory(1)
 }
 

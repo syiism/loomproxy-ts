@@ -1,7 +1,7 @@
 // 管理面 · 监控域：接口监控、报表、内容维度、公开榜。
 
 import type { FastifyInstance } from 'fastify'
-import { MEDIA, RANK_BOARDS, fail, isValidMedia, mediaLabel, ok, type RankBoard, type SubjectDim, type SubjectItem } from '@loomproxy/contract'
+import { MEDIA, RANK_BOARDS, fail, isValidMedia, mediaLabel, ok, type CallLogRow, type RankBoard, type SubjectDim, type SubjectItem } from '@loomproxy/contract'
 import { clampPage, clampPageSize } from '@loomproxy/kernel'
 import { resolveIdentity } from '../auth.ts'
 import { displayName, rankPublicSet, windowSince } from './shared.ts'
@@ -22,9 +22,11 @@ function monitorRange(raw: string | undefined): { range: string; since: string }
   return { range, since: new Date(Date.now() - MONITOR_RANGES[range]!).toISOString() }
 }
 
-/** 最近 50 条调用（兼容旧 RecentCall 形状；老数据 #user_id 补真实用户名） */
-function recentCalls(stores: AdminContext['stores']): Array<Record<string, unknown>> {
-  const rawRecent = (stores.callLogs?.page({ page: 1, pageSize: 50 })?.list ?? []).slice(0, 50)
+/** 最近 50 条调用（优先内存实时批；兼容旧 RecentCall 形状；老数据 #user_id 补真实用户名） */
+function recentCalls(deps: AdminContext): Array<Record<string, unknown>> {
+  const stores = deps.stores
+  const live = deps.liveCalls?.list() ?? []
+  const rawRecent = (live.length > 0 ? live : (stores.callLogs?.page({ page: 1, pageSize: 50 })?.list ?? [])).slice(0, 50)
   const idNames = new Map<number, string>()
   for (const r of rawRecent) {
     const m = /^#(\d+)$/.exec(r.username)
@@ -39,6 +41,7 @@ function recentCalls(stores: AdminContext['stores']): Array<Record<string, unkno
   return rawRecent.map((r) => ({
     time: r.created_at,
     username: displayName(r.username, idNames),
+    // 下面的字段形状与旧 RecentCall 一致，id 仅用于前端 list key 时可忽略
     ip: r.ip || '',
     source: r.source,
     action: r.action,
@@ -173,6 +176,35 @@ function collectMonitor(deps: AdminContext, since: string) {
   }
 }
 
+/** 内存实时调用批的筛选口径与 DB page() 对齐（同一组 query 参数，只有数据源不同） */
+function filterLiveCalls(
+  rows: CallLogRow[],
+  q: Record<string, string>,
+  kind: 'source' | 'service' | undefined,
+  failed: boolean | undefined,
+): CallLogRow[] {
+  const has = (needle: string | undefined, value: string) =>
+    !needle || value.toLowerCase().includes(needle.toLowerCase())
+  return rows.filter((r) => {
+    if (q['source'] && r.source !== q['source']) return false
+    if (q['action'] && r.action !== q['action']) return false
+    if (q['username'] && r.username !== q['username']) return false
+    if (q['plugin_version'] && r.plugin_version !== q['plugin_version']) return false
+    if (q['in_band_code'] && r.in_band_code !== q['in_band_code']) return false
+    if (q['media_type'] && r.media_type !== q['media_type']) return false
+    if (kind === 'service' && !r.source.startsWith('service:')) return false
+    if (kind === 'source' && r.source.startsWith('service:')) return false
+    if (failed !== undefined) {
+      const isFailed = r.status >= 400 || r.in_band_error
+      if (isFailed !== failed) return false
+    }
+    if (!has(q['keyword'], r.keyword)) return false
+    if (!has(q['book_name'], r.book_name)) return false
+    if (!has(q['chapter_title'], r.chapter_title)) return false
+    return true
+  })
+}
+
 export function registerMonitorRoutes(app: FastifyInstance, deps: AdminContext): void {
   const { config, stores, guard, unavailable } = deps
 
@@ -186,7 +218,7 @@ export function registerMonitorRoutes(app: FastifyInstance, deps: AdminContext):
       range,
       since,
       ...collectMonitor(deps, since),
-      recent: recentCalls(stores),
+      recent: recentCalls(deps),
       name_store_persistent: false,
     })
   })
@@ -197,10 +229,24 @@ export function registerMonitorRoutes(app: FastifyInstance, deps: AdminContext):
     const q = req.query as Record<string, string>
     const kind = q['kind'] === 'source' || q['kind'] === 'service' ? q['kind'] : undefined
     const failed = q['failed'] === '1' || q['failed'] === 'true' ? true : q['failed'] === '0' || q['failed'] === 'false' ? false : undefined
+    const page = clampPage(q['page'])
+    const pageSize = clampPageSize(q['page_size'])
+    if (q['live'] === '1' || q['live'] === 'true') {
+      const all = filterLiveCalls(deps.liveCalls?.list() ?? [], q, kind, failed)
+      const offset = (page - 1) * pageSize
+      return ok({
+        total: all.length,
+        page,
+        page_size: pageSize,
+        list: all.slice(offset, offset + pageSize),
+        live: true,
+        capacity: deps.liveCalls?.capacity ?? 0,
+      })
+    }
     return ok(
       stores.callLogs.page({
-        page: clampPage(q['page']),
-        pageSize: clampPageSize(q['page_size']),
+        page,
+        pageSize,
         ...(q['source'] ? { source: q['source'] } : {}),
         ...(q['action'] ? { action: q['action'] } : {}),
         ...(q['username'] ? { username: q['username'] } : {}),
