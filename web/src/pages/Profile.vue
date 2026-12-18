@@ -1,187 +1,227 @@
 <template>
-  <div>
+  <div class="space-y-8 md:space-y-10">
     <PageHeader title="个人中心" subtitle="账户资料、安全、API 密钥与接入。" />
 
-    <!-- 身份概览：原来散在「基本信息」只读卡里的用户名/角色/套餐/到期/注册/最近登录，
-         收成一张门面卡——进来第一眼就知道"我是谁、什么档、什么时候到期"，
-         下面的卡片只放可编辑项与操作，不再重复展示只读值。 -->
-    <div class="card reveal mb-8 md:mb-10 flex items-center gap-4 md:gap-6">
-      <div class="w-14 h-14 md:w-16 md:h-16 rounded-full bg-surface-alt border border-border flex items-center justify-center font-serif text-2xl md:text-3xl shrink-0 select-none">{{ initial }}</div>
-      <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 mb-1.5">
-          <span class="font-serif text-2xl md:text-3xl font-medium tracking-tight leading-tight">{{ displayName }}</span>
-          <UiTag v-for="r in (me.roles || [])" :key="r.code" :tone="roleTone(r.code)" :label="r.display_name || r.name || r.code" />
-          <UiTag v-if="me.plan" tone="blue" :label="me.plan.display_name || me.plan.name || me.plan.code" />
-          <span v-else class="text-xs text-text-muted">免费版</span>
+    <!-- 身份概览：整页门面卡，第一眼确认身份、档位与到期时间；下面各卡只放可编辑项与操作 -->
+    <section class="card reveal">
+      <div class="flex flex-col sm:flex-row sm:items-center gap-5 md:gap-6">
+        <div class="w-16 h-16 md:w-20 md:h-20 rounded-full bg-surface-alt border border-border flex items-center justify-center font-serif text-2xl md:text-3xl shrink-0 select-none">{{ initial }}</div>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 mb-2">
+            <h2 class="font-serif text-2xl md:text-3xl font-medium tracking-tight leading-tight">{{ displayName }}</h2>
+            <UiTag v-for="r in (me.roles || [])" :key="r.code" :tone="roleTone(r.code)" :label="r.display_name || r.name || r.code" />
+            <UiTag v-if="me.plan" tone="blue" :label="me.plan.display_name || me.plan.name || me.plan.code" />
+            <UiTag v-else tone="gray" label="免费版" />
+          </div>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs md:text-sm text-text-muted">
+            <span class="font-mono">@{{ me.username }}</span>
+            <span>注册于 {{ fmtDate(me.created_at) }}</span>
+            <span>最近登录 {{ fmtDate(me.last_login_at) }}</span>
+          </div>
         </div>
-        <div class="font-mono text-xs md:text-sm text-text-muted truncate">
-          @{{ me.username }} · 注册于 {{ fmtDate(me.created_at) }} · 最近登录 {{ fmtDate(me.last_login_at) }}
+        <div v-if="me.plan_expire_at" class="border-t sm:border-t-0 sm:border-l border-border pt-4 sm:pt-0 sm:pl-6 shrink-0">
+          <div class="text-xs uppercase tracking-wider text-text-muted mb-1">套餐到期</div>
+          <div class="font-mono text-sm" :style="expireSoon ? 'color:rgb(var(--c-pale-yellow-fg))' : ''">{{ fmtDate(me.plan_expire_at) }}</div>
+          <div v-if="expireSoon" class="mt-1.5"><UiTag tone="yellow" label="即将到期" /></div>
         </div>
-        <div v-if="me.plan_expire_at" class="mt-1.5 font-mono text-xs" :style="expireSoon ? 'color:rgb(var(--c-pale-yellow-fg))' : 'color:rgb(var(--c-text-muted))'">
-          套餐到期 {{ fmtDate(me.plan_expire_at) }}<template v-if="expireSoon">（即将到期）</template>
-        </div>
+      </div>
+    </section>
+
+    <!-- 账户与安全：两张短表单卡并排、等高，操作按钮统一落底 -->
+    <div class="space-y-4 md:space-y-5">
+      <div class="flex items-center gap-3">
+        <h2 class="font-mono text-xs uppercase tracking-wider text-text-muted">账户与安全</h2>
+        <div class="h-px flex-1 bg-border"></div>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
+        <section class="card reveal flex flex-col">
+          <div class="mb-4 md:mb-5">
+            <h3 class="font-serif text-lg md:text-xl font-medium tracking-tight">账户资料</h3>
+          </div>
+          <form @submit.prevent="onSaveProfile" class="flex-1 flex flex-col gap-4">
+            <UiField label="用户名" :hint="usernameHint">
+              <input v-model="profileForm.username" class="input font-mono" minlength="1" maxlength="16" :disabled="!!usernameNextAt" placeholder="1-16 个字符">
+            </UiField>
+            <UiField label="昵称">
+              <input v-model="profileForm.nickname" class="input" maxlength="64" placeholder="未设置">
+            </UiField>
+            <UiField label="邮箱" hint="必须填写">
+              <input v-model="profileForm.email" type="email" class="input" placeholder="未设置" required>
+            </UiField>
+            <UiField label="登录有效时长" hint="单位：小时；0 表示跟随系统默认，-1 表示永不过期，对下次及以后的登录生效">
+              <input v-model.number="profileForm.token_expire_hours" type="number" min="-1" max="8760" class="input font-mono" placeholder="0 = 跟随系统默认，-1 = 永不过期">
+            </UiField>
+            <div class="mt-auto pt-1">
+              <button type="submit" class="btn-primary" :disabled="savingProfile">{{ savingProfile ? '保存中' : '保存资料' }}</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- 修改密码 -->
+        <section class="card reveal flex flex-col">
+          <div class="mb-4 md:mb-5">
+            <h3 class="font-serif text-lg md:text-xl font-medium tracking-tight">修改密码</h3>
+          </div>
+          <form @submit.prevent="onChangePwd" class="flex-1 flex flex-col gap-4">
+            <UiField label="当前密码">
+              <input v-model="pwdForm.old_password" type="password" class="input" autocomplete="current-password" required>
+            </UiField>
+            <UiField label="新密码" hint="8–16 位，包含字母和数字">
+              <input v-model="pwdForm.new_password" type="password" class="input" minlength="8" maxlength="16" autocomplete="new-password" required>
+            </UiField>
+            <div class="mt-auto pt-1">
+              <button type="submit" class="btn-primary" :disabled="savingPwd">{{ savingPwd ? '提交中' : '更新密码' }}</button>
+            </div>
+          </form>
+        </section>
       </div>
     </div>
 
-    <!-- 账户资料 + 修改密码：两块都是短表单，并排高度对齐 -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 md:gap-10 items-start">
-      <section class="reveal">
-        <h2 class="font-serif text-xl md:text-2xl font-medium tracking-tight mb-5 pb-3 border-b border-border">账户资料</h2>
-        <form @submit.prevent="onSaveProfile" class="space-y-5">
-          <UiField label="用户名" :hint="usernameHint">
-            <input v-model="profileForm.username" class="input font-mono" minlength="1" maxlength="16" :disabled="!!usernameNextAt" placeholder="1-16 个字符">
-          </UiField>
-          <UiField label="昵称">
-            <input v-model="profileForm.nickname" class="input" maxlength="64" placeholder="未设置">
-          </UiField>
-          <UiField label="邮箱" hint="必须填写">
-            <input v-model="profileForm.email" type="email" class="input" placeholder="未设置" required>
-          </UiField>
-          <UiField label="登录有效时长" hint="单位：小时；0 表示跟随系统默认，-1 表示永不过期，对下次及以后的登录生效">
-            <input v-model.number="profileForm.token_expire_hours" type="number" min="-1" max="8760" class="input font-mono" placeholder="0 = 跟随系统默认，-1 = 永不过期">
-          </UiField>
-          <button type="submit" class="btn-primary" :disabled="savingProfile">{{ savingProfile ? '保存中' : '保存资料' }}</button>
-        </form>
-      </section>
+    <!-- 访问与设备：两块列表型卡片共用一个两列网格，便于对照"谁在用我的账号" -->
+    <div class="space-y-4 md:space-y-5">
+      <div class="flex items-center gap-3">
+        <h2 class="font-mono text-xs uppercase tracking-wider text-text-muted">访问与设备</h2>
+        <div class="h-px flex-1 bg-border"></div>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-start">
+        <!-- API 密钥 -->
+        <section class="card reveal !p-0 flex flex-col">
+          <div class="p-5 md:p-6 border-b border-border">
+            <div class="flex flex-wrap items-start justify-between gap-3 mb-2">
+              <h3 class="font-serif text-lg md:text-xl font-medium tracking-tight">API 密钥</h3>
+              <button class="btn-primary btn-sm shrink-0" :disabled="keys.length >= 10" @click="createKeyOpen = true">{{ keys.length >= 10 ? '已达上限（10）' : '创建密钥' }}</button>
+            </div>
+            <p class="text-sm text-text-muted leading-relaxed">用于书源或脚本以程序化方式调用数据源接口：请求头带 <code class="font-mono text-xs">X-API-Key</code> 或参数 <code class="font-mono text-xs">?api_key=</code>。调用按你的账号计费与限流。密钥可随时在列表中查看，泄露请立即撤销。</p>
+          </div>
+          <UiSpinner v-if="keysLoading" />
+          <UiEmpty v-else-if="keys.length === 0" title="还没有 API 密钥" />
+          <div v-else class="divide-y divide-border">
+            <div v-for="k in keys" :key="k.id" class="flex items-start justify-between gap-3 px-5 md:px-6 py-4">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                  <span class="font-medium text-sm">{{ k.name }}</span>
+                  <button class="text-xs text-text-muted hover:opacity-70 transition-opacity" @click="copyText(k.key)">复制</button>
+                </div>
+                <div class="font-mono text-xs break-all select-all rounded-md bg-surface-alt border border-border px-2.5 py-2">{{ k.key }}</div>
+                <div class="font-mono text-xs text-text-muted mt-1.5">
+                  创建于 {{ fmtDate(k.created_at) }} · 最后使用 {{ k.last_used_at ? fmtDate(k.last_used_at) : '从未' }}
+                </div>
+              </div>
+              <button class="text-xs text-pale-red-fg hover:opacity-70 transition-opacity whitespace-nowrap pt-0.5" @click="onRevokeKey(k)">撤销</button>
+            </div>
+          </div>
+        </section>
 
-      <!-- 修改密码 -->
-      <section class="reveal">
-        <h2 class="font-serif text-xl md:text-2xl font-medium tracking-tight mb-5 pb-3 border-b border-border">修改密码</h2>
-        <form @submit.prevent="onChangePwd" class="space-y-5">
-          <UiField label="当前密码">
-            <input v-model="pwdForm.old_password" type="password" class="input" autocomplete="current-password" required>
-          </UiField>
-          <UiField label="新密码" hint="8–16 位，包含字母和数字">
-            <input v-model="pwdForm.new_password" type="password" class="input" minlength="8" maxlength="16" autocomplete="new-password" required>
-          </UiField>
-          <button type="submit" class="btn-primary" :disabled="savingPwd">{{ savingPwd ? '提交中' : '更新密码' }}</button>
-        </form>
-      </section>
+        <!-- 登录设备 -->
+        <section class="card reveal !p-0 flex flex-col">
+          <div class="p-5 md:p-6 border-b border-border">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <h3 class="font-serif text-lg md:text-xl font-medium tracking-tight">登录设备</h3>
+              <button v-if="otherCount > 0" class="btn-danger btn-sm shrink-0" :disabled="revokingOthers" @click="revokeOthersOpen = true">退出其他设备</button>
+            </div>
+          </div>
+          <UiSpinner v-if="sessionsLoading" />
+          <UiEmpty v-else-if="sessions.length === 0" title="暂无登录设备" />
+          <div v-else class="divide-y divide-border">
+            <div v-for="s in sessions" :key="s.id" class="flex items-start justify-between gap-3 px-5 md:px-6 py-4">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                  <span class="font-medium text-sm break-words">{{ s.device }}</span>
+                  <UiTag v-if="s.current" tone="green" label="当前设备" />
+                </div>
+                <div class="font-mono text-xs text-text-muted leading-relaxed">
+                  {{ s.ip || '未知 IP' }} · 最后活跃 {{ fmtDate(s.last_active_at) }} · 登录于 {{ fmtDate(s.created_at) }}
+                </div>
+              </div>
+              <button v-if="!s.current" class="text-xs text-pale-red-fg hover:opacity-70 transition-opacity whitespace-nowrap pt-0.5" @click="onRevoke(s)">退出</button>
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
 
-    <!-- API 密钥 + 登录设备：两块都是列表型，并排便于对照"谁在用我的账号" -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 md:gap-10 items-start mt-12 md:mt-16">
-      <!-- API 密钥 -->
-      <section class="reveal">
-        <h2 class="font-serif text-xl md:text-2xl font-medium tracking-tight mb-5 pb-3 border-b border-border">API 密钥</h2>
-        <div v-if="keys.length" class="text-sm text-text-muted mb-4">用于书源或脚本以程序化方式调用数据源接口：请求头带 <code class="font-mono">X-API-Key</code> 或参数 <code class="font-mono">?api_key=</code>。调用按你的账号计费与限流。密钥可随时在列表中查看，泄露请立即撤销。</div>
-        <div class="flex justify-end mb-4">
-          <button class="btn-primary btn-sm" :disabled="keys.length >= 10" @click="createKeyOpen = true">{{ keys.length >= 10 ? '已达上限（10）' : '创建密钥' }}</button>
-        </div>
-        <UiSpinner v-if="keysLoading" />
-        <UiEmpty v-else-if="keys.length === 0" title="还没有 API 密钥" />
-        <div v-else class="card !p-0 divide-y divide-border">
-          <div v-for="k in keys" :key="k.id" class="flex items-center justify-between gap-3 px-5 md:px-6 py-4">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2 mb-1">
-                <span class="font-medium text-sm">{{ k.name }}</span>
-                <button class="text-xs text-text-muted hover:opacity-70 transition-opacity" @click="copyText(k.key)">复制</button>
-              </div>
-              <div class="font-mono text-xs break-all select-all">{{ k.key }}</div>
-              <div class="font-mono text-xs text-text-muted mt-1">
-                创建于 {{ fmtDate(k.created_at) }} · 最后使用 {{ k.last_used_at ? fmtDate(k.last_used_at) : '从未' }}
-              </div>
-            </div>
-            <button class="text-xs text-pale-red-fg hover:opacity-70 transition-opacity whitespace-nowrap" @click="onRevokeKey(k)">撤销</button>
+    <!-- 偏好与接入：留存 / 客户端 / 别名(可选) / 兑换 共用一个两列网格。
+         别名卡 v-if 不渲染时兑换卡跨整列收尾，不会在页面中间留一个整列空白。 -->
+    <div class="space-y-4 md:space-y-5">
+      <div class="flex items-center gap-3">
+        <h2 class="font-mono text-xs uppercase tracking-wider text-text-muted">偏好与接入</h2>
+        <div class="h-px flex-1 bg-border"></div>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-start">
+        <!-- 隐私协议：阅读数据留存的同意位。唯一写入口 POST /auth/privacy（只认会话） -->
+        <section class="card reveal flex flex-col">
+          <div class="mb-4 md:mb-5">
+            <h3 class="font-serif text-lg md:text-xl font-medium tracking-tight">阅读数据留存</h3>
           </div>
-        </div>
-      </section>
-
-      <!-- 登录设备 -->
-      <section class="reveal">
-        <div class="flex items-end justify-between mb-5 pb-3 border-b border-border">
-          <h2 class="font-serif text-xl md:text-2xl font-medium tracking-tight">登录设备</h2>
-          <button v-if="otherCount > 0" class="btn-danger btn-sm" :disabled="revokingOthers" @click="revokeOthersOpen = true">退出其他设备</button>
-        </div>
-        <UiSpinner v-if="sessionsLoading" />
-        <UiEmpty v-else-if="sessions.length === 0" title="暂无登录设备" />
-        <div v-else class="card !p-0 divide-y divide-border">
-          <div v-for="s in sessions" :key="s.id" class="flex items-center justify-between gap-3 px-5 md:px-6 py-4">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2 mb-1">
-                <span class="font-medium text-sm">{{ s.device }}</span>
-                <UiTag v-if="s.current" tone="green" label="当前设备" />
-              </div>
-              <div class="font-mono text-xs text-text-muted">
-                {{ s.ip || '未知 IP' }} · 最后活跃 {{ fmtDate(s.last_active_at) }} · 登录于 {{ fmtDate(s.created_at) }}
-              </div>
-            </div>
-            <button v-if="!s.current" class="text-xs text-pale-red-fg hover:opacity-70 transition-opacity whitespace-nowrap" @click="onRevoke(s)">退出</button>
+          <p class="text-sm text-text-muted leading-relaxed mb-4">
+            网关会记录你调用接口的<strong>搜索词</strong>与<strong>阅读记录</strong>（书名、章节、媒介），
+            这些内容只用于生成公开排行榜。榜上只出现书名与搜索词本身，
+            不会出现你的用户名、邮箱、IP 或任何其它身份信息。
+          </p>
+          <label class="flex items-start gap-2.5 rounded-lg border border-border bg-surface-alt px-3.5 py-3 mb-4 cursor-pointer">
+            <input type="checkbox" v-model="privacyForm.content_consent" class="checkbox mt-0.5">
+            <span class="text-sm leading-relaxed">同意网关留存上述内容（默认同意，可随时关闭）</span>
+          </label>
+          <p class="text-xs text-text-muted leading-relaxed mb-5">
+            关闭后，新的调用不再捕获搜索词与阅读记录，公开排行榜也不再计入你的阅读行为；
+            已经记录的历史明细不会追溯删除。
+          </p>
+          <div class="mt-auto flex items-center gap-3">
+            <button type="button" class="btn-primary" :disabled="savingPrivacy" @click="onSavePrivacy">
+              {{ savingPrivacy ? '保存中' : '保存设置' }}
+            </button>
+            <span v-if="privacySavedAt" class="text-xs text-text-muted">已保存</span>
           </div>
-        </div>
-      </section>
-    </div>
+        </section>
 
-    <!-- 偏好与接入：留存 / 别名(可选) / 书源 / 兑换 四张轻量卡共用一个两列网格自然流动。
-         别名卡 v-if 不渲染时后面的卡自动补位，不会在页面中间留一个整列空白；
-         无别名共 3 张卡，最后一张（兑换）跨整列，收尾不再留右列空洞。 -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 md:gap-10 items-start mt-12 md:mt-16">
-      <!-- 隐私协议：阅读数据留存的同意位。唯一写入口 POST /auth/privacy（只认会话） -->
-      <section class="reveal">
-        <h2 class="font-serif text-xl md:text-2xl font-medium tracking-tight mb-5 pb-3 border-b border-border">阅读数据留存</h2>
-        <p class="text-sm text-text-muted leading-relaxed mb-4">
-          网关会记录你调用接口的<strong>搜索词</strong>与<strong>阅读记录</strong>（书名、章节、媒介），
-          这些内容只用于生成公开排行榜。榜上只出现书名与搜索词本身，
-          不会出现你的用户名、邮箱、IP 或任何其它身份信息。
-        </p>
-        <label class="flex items-start gap-2 mb-4">
-          <input type="checkbox" v-model="privacyForm.content_consent" class="checkbox mt-0.5">
-          <span class="text-sm">同意网关留存上述内容（默认同意，可随时关闭）</span>
-        </label>
-        <p class="text-xs text-text-muted leading-relaxed mb-4">
-          关闭后，新的调用不再捕获搜索词与阅读记录，公开排行榜也不再计入你的阅读行为；
-          已经记录的历史明细不会追溯删除。
-        </p>
-        <div class="flex items-center gap-3">
-          <button type="button" class="btn-primary" :disabled="savingPrivacy" @click="onSavePrivacy">
-            {{ savingPrivacy ? '保存中' : '保存设置' }}
-          </button>
-          <span v-if="privacySavedAt" class="text-xs text-text-muted">已保存</span>
-        </div>
-      </section>
-
-      <!-- 显示别名（待办清单 P43）：只改「你看到的称呼」。默认名在 quota_plans/roles 两张全局表里，
-           这里一概不动；管理员视图同时显示默认名与别名，所以别名不会把你的真实档位藏起来。 -->
-      <section v-if="canAlias" class="reveal">
-        <h2 class="font-serif text-xl md:text-2xl font-medium tracking-tight mb-5 pb-3 border-b border-border">显示名称</h2>
-        <p class="text-sm text-text-muted leading-relaxed mb-4">
-          给你的套餐或角色起一个只影响<strong>你自己界面</strong>的称呼。
-          管理员看到的仍是默认名（并标注你的别名），公开排行榜与其它用户都不受影响。
-        </p>
-        <div class="space-y-3">
-          <div v-for="t in aliasTargets" :key="t.kind + ':' + t.id" class="flex flex-col sm:flex-row sm:items-center gap-2">
-            <span class="text-sm text-text-muted sm:w-16 shrink-0">{{ t.kind === 'plan' ? '套餐名' : '角色名' }}</span>
-            <input v-model="t.draft" class="input flex-1" maxlength="32" :placeholder="'默认：' + t.name">
-            <button type="button" class="btn-ghost btn-sm whitespace-nowrap" :disabled="savingAlias" @click="saveAlias(t)">保存</button>
-            <button v-if="t.alias" type="button" class="btn-ghost btn-sm whitespace-nowrap" :disabled="savingAlias" @click="clearAlias(t)">清除</button>
+        <section class="card reveal">
+          <div class="mb-4 md:mb-5">
+            <h3 class="font-serif text-lg md:text-xl font-medium tracking-tight">阅读客户端</h3>
           </div>
-        </div>
-        <p class="text-xs text-text-muted mt-3">最长 32 个字符；清除后回到默认名。换套餐时上一个套餐的称呼不会跟过来。</p>
-      </section>
-      <section class="reveal">
-        <h2 class="font-serif text-xl md:text-2xl font-medium tracking-tight mb-5 pb-3 border-b border-border">阅读客户端</h2>
-        <div class="card">
-          <div class="text-sm text-text-muted mb-4">在安装了「阅读」App 的设备上，点击下方按钮将自动拉起 App 并导入书源。若未拉起，可复制直链到 App 内手动导入（网络导入/粘贴）。</div>
-          <div class="flex gap-3">
+          <p class="text-sm text-text-muted leading-relaxed mb-4">在安装了「阅读」App 的设备上，点击下方按钮将自动拉起 App 并导入书源。若未拉起，可复制直链到 App 内手动导入（网络导入/粘贴）。</p>
+          <div class="flex flex-wrap gap-3">
             <button class="btn-primary" :disabled="!bookSourceReady" @click="onImportLegado">导入书源</button>
             <button class="btn-ghost" :disabled="!bookSourceReady" @click="copyImportUrl">复制直链</button>
           </div>
           <div v-if="!bookSourceReady" class="text-xs text-text-muted mt-3">书源文件尚未就位（由部署侧托管在 <span class="font-mono">/data/shuyuan/bookSource.json</span>）</div>
-          <div v-else class="text-xs text-text-muted mt-3 font-mono break-all">{{ bookSourceUrl }}</div>
-        </div>
-      </section>
+          <div v-else class="mt-3 rounded-lg border border-border bg-surface-alt px-3.5 py-2.5 text-xs text-text-muted font-mono break-all">{{ bookSourceUrl }}</div>
+        </section>
 
-      <!-- 无别名时本格是 3 张卡里的最后一张，跨整列收尾；有别名时 4 张卡两两并排 -->
-      <section class="reveal" :class="canAlias ? '' : 'lg:col-span-2'">
-        <h2 class="font-serif text-xl md:text-2xl font-medium tracking-tight mb-5 pb-3 border-b border-border">套餐升级</h2>
-        <div class="card">
-          <div class="text-sm text-text-muted mb-4">输入卡密兑换套餐或续费。同套餐兑换自动叠加时长。</div>
-          <form @submit.prevent="onRedeem" class="flex flex-col sm:flex-row gap-3">
+        <!-- 显示别名（待办清单 P43）：只改「你看到的称呼」。默认名在 quota_plans/roles 两张全局表里，
+             这里一概不动；管理员视图同时显示默认名与别名，所以别名不会把你的真实档位藏起来。 -->
+        <section v-if="canAlias" class="card reveal">
+          <div class="mb-4 md:mb-5">
+            <h3 class="font-serif text-lg md:text-xl font-medium tracking-tight">显示名称</h3>
+          </div>
+          <p class="text-sm text-text-muted leading-relaxed mb-4">
+            给你的套餐或角色起一个只影响<strong>你自己界面</strong>的称呼。
+            管理员看到的仍是默认名（并标注你的别名），公开排行榜与其它用户都不受影响。
+          </p>
+          <div class="space-y-3">
+            <div v-for="t in aliasTargets" :key="t.kind + ':' + t.id" class="flex flex-col sm:flex-row sm:items-center gap-2">
+              <span class="text-sm text-text-muted sm:w-16 shrink-0">{{ t.kind === 'plan' ? '套餐名' : '角色名' }}</span>
+              <input v-model="t.draft" class="input flex-1" maxlength="32" :placeholder="'默认：' + t.name">
+              <div class="flex gap-2 shrink-0">
+                <button type="button" class="btn-ghost btn-sm whitespace-nowrap flex-1 sm:flex-none" :disabled="savingAlias" @click="saveAlias(t)">保存</button>
+                <button v-if="t.alias" type="button" class="btn-ghost btn-sm whitespace-nowrap flex-1 sm:flex-none" :disabled="savingAlias" @click="clearAlias(t)">清除</button>
+              </div>
+            </div>
+          </div>
+          <p class="text-xs text-text-muted mt-3">最长 32 个字符；清除后回到默认名。换套餐时上一个套餐的称呼不会跟过来。</p>
+        </section>
+
+        <!-- 无别名时本格是 3 张卡里的最后一张，跨整列收尾；有别名时 4 张卡两两并排 -->
+        <section class="card reveal" :class="canAlias ? '' : 'lg:col-span-2'">
+          <div class="mb-4 md:mb-5">
+            <h3 class="font-serif text-lg md:text-xl font-medium tracking-tight">套餐升级</h3>
+          </div>
+          <p class="text-sm text-text-muted mb-4">输入卡密兑换套餐或续费。同套餐兑换自动叠加时长。</p>
+          <form @submit.prevent="onRedeem" class="flex flex-col sm:flex-row gap-3 sm:max-w-lg">
             <input v-model="redeemCode" class="input flex-1 font-mono" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="19" required>
             <button type="submit" class="btn-primary whitespace-nowrap" :disabled="redeeming">{{ redeeming ? '兑换中' : '兑换' }}</button>
           </form>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
 
     <!-- 「额度清零时间」这一格按待办清单 P119 ① 从个人中心摘掉（面板不再给切换入口）。
