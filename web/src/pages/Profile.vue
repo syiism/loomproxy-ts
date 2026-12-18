@@ -27,13 +27,20 @@
       </div>
     </section>
 
-    <!-- 账户与安全：两张短表单卡并排、等高，操作按钮统一落底 -->
-    <div class="space-y-4 md:space-y-5">
-      <div class="flex items-center gap-3">
-        <h2 class="font-mono text-xs uppercase tracking-wider text-text-muted">账户与安全</h2>
-        <div class="h-px flex-1 bg-border"></div>
+    <!-- 横向分页：与接口监控同一套 tab 样式，按功能区切换，避免长页面纵向堆叠 -->
+    <div>
+      <div class="flex items-center gap-1 border-b border-border mb-5 md:mb-6 overflow-x-auto reveal">
+        <button v-for="t in TABS" :key="t.key" type="button" @click="switchTab(t.key)"
+                class="px-3 py-2 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors"
+                :class="activeTab === t.key
+                  ? 'border-accent text-text font-medium'
+                  : 'border-transparent text-text-muted hover:text-text'">
+          {{ t.label }}
+        </button>
       </div>
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
+
+      <!-- 账户与安全：两张短表单卡并排、等高，操作按钮统一落底 -->
+      <div v-if="activeTab === 'account'" class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
         <section class="card reveal flex flex-col">
           <div class="mb-4 md:mb-5">
             <h3 class="font-serif text-lg md:text-xl font-medium tracking-tight">账户资料</h3>
@@ -75,15 +82,9 @@
           </form>
         </section>
       </div>
-    </div>
 
-    <!-- 访问与设备：两块列表型卡片共用一个两列网格，便于对照"谁在用我的账号" -->
-    <div class="space-y-4 md:space-y-5">
-      <div class="flex items-center gap-3">
-        <h2 class="font-mono text-xs uppercase tracking-wider text-text-muted">访问与设备</h2>
-        <div class="h-px flex-1 bg-border"></div>
-      </div>
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-start">
+      <!-- 访问与设备：两块列表型卡片共用一个两列网格，便于对照"谁在用我的账号" -->
+      <div v-else-if="activeTab === 'access'" class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-start">
         <!-- API 密钥 -->
         <section class="card reveal !p-0 flex flex-col">
           <div class="p-5 md:p-6 border-b border-border">
@@ -138,16 +139,10 @@
           </div>
         </section>
       </div>
-    </div>
 
-    <!-- 偏好与接入：留存 / 客户端 / 别名(可选) / 兑换 共用一个两列网格。
-         别名卡 v-if 不渲染时兑换卡跨整列收尾，不会在页面中间留一个整列空白。 -->
-    <div class="space-y-4 md:space-y-5">
-      <div class="flex items-center gap-3">
-        <h2 class="font-mono text-xs uppercase tracking-wider text-text-muted">偏好与接入</h2>
-        <div class="h-px flex-1 bg-border"></div>
-      </div>
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-start">
+      <!-- 偏好与接入：留存 / 客户端 / 别名(可选) / 兑换 共用一个两列网格。
+           别名卡 v-if 不渲染时兑换卡跨整列收尾，不会在页面中间留一个整列空白。 -->
+      <div v-else-if="activeTab === 'prefs'" class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-start">
         <!-- 隐私协议：阅读数据留存的同意位。唯一写入口 POST /auth/privacy（只认会话） -->
         <section class="card reveal flex flex-col">
           <div class="mb-4 md:mb-5">
@@ -268,6 +263,17 @@ import UiEmpty from '../components/UiEmpty.vue'
 import { authApi, userConfigApi, apikeyApi, clearToken } from '../api/index.js'
 import { session } from '../store.js'
 import { fmtDate, roleTone, toast, revealObserve } from '../utils.js'
+
+const TABS = [
+  { key: 'account', label: '账户与安全' },
+  { key: 'access', label: '访问与设备' },
+  { key: 'prefs', label: '偏好与接入' },
+]
+const activeTab = ref('account')
+const switchTab = (key) => {
+  activeTab.value = key
+  nextTick(revealObserve)
+}
 
 const me = ref({})
 const profileForm = ref({ username: '', nickname: '', email: '', token_expire_hours: 0 })
