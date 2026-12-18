@@ -243,7 +243,12 @@ Kind   = "" | "burn_wall_clock" | "spread"
 状态机（`models.PoolDevice.status`）：`hot / cold / spent / dead / cooldown`。
 - `promoteLocked` 的硬门槛：**refresh 失败→dead、exhausted→spent、临期→claim**，
   claim 失败也→spent。所以"claim 接口坏了"的症状是 **hot 永远是 0**（xmly 2026-11 现场）。
-- `spread` 型（用量摊薄）不 claim、不探活，靠业务侧 `Cooldown(ident, until, reason)` 上报。
+- `spread` 型（用量摊薄）不 claim、不探活，靠业务侧 `report(err, ident)` / `Cooldown(ident, until, reason)` 上报；
+  目标可用号数 = `targetDevices > 0 ? targetDevices : (maxDevices > 0 ? maxDevices : 1)`，缺号时先转正冷备，
+  再调 `Provider.Create` 从上游接口注册新设备补到目标数（总号数受 `maxDevices` 闸门、死号保留受
+  `deadRetention = min(maxDead, max(0, maxDevices - usableTarget))` 约束）。
+  `isResourceExpired(err)` 为真的失效号判 `dead` 并立即补号；其余风控/超时进 `cooldown`（`expire_at` 落库，
+  到期自动回 `hot`）。失败上报必须带 `ident`，否则会冷却错设备。
 - 持锁调钩子必须带截止（`HookTimeout`，默认 30s）：不读 ctx 的 Provider 拦不住挂住的上游。
 
 `Status`（`GET /admin/pools` 的 `data`，面板读它）：
@@ -251,7 +256,7 @@ Kind   = "" | "burn_wall_clock" | "spread"
 ```jsonc
 { "name":"xmly", "running":true,
   "config":{ "cold_spares":2,"max_hot":3,"max_dead":10,"dead_retention":10,"max_devices":0,
-             "kind":"","renew_before_sec":300,"maintain_sec":60 },
+             "target_devices":0,"kind":"","cooldown_default_sec":600,"renew_before_sec":300,"maintain_sec":60 },
   "counts":{ "hot":1,"cold":2,"spent":5,"dead":0,"cooldown":0 },
   "devices":[{ "ident":"…","creds":["device_sn"],"payload_keys":[],"status":"hot",
                "note":"","total_quota":4,"used_quota":4,"expire_at":"2026-10-27T00:09:01+08:00" }],

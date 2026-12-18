@@ -96,20 +96,110 @@ test('摊薄型：不探活、风控失败进冷却，冷却期内不再被选�
   const pool = new Pool({
     name: 'demo',
     provider,
-    config: { kind: KIND_SPREAD, coldSpares: 2, intervalMs: 3_600_000 },
+    config: { kind: KIND_SPREAD, targetDevices: 2, maxDevices: 4, intervalMs: 3_600_000 },
+    store,
+    logger: silentLogger(),
+  })
+  await pool.start()
+  assert.equal(calls.create, 2, '摊薄型启动补到目标数')
+  assert.equal(calls.refresh, 0, '摊薄型启动不探活')
+
+  const a = await pool.acquire()
+  pool.report(new Error('risk invalid'), a.ident)
+  const s = pool.status()
+  assert.equal(s.counts['cooldown'], 1, '失败上报 → 冷却')
+  const b = await pool.acquire()
+  assert.notEqual(a.ident, b.ident, '冷却中的号不再被选中')
+  await pool.stop()
+})
+
+test('摊薄型：失效（isResourceExpired）退役该号并调用 Create 注册新设备补齐目标', async () => {
+  const store = new MemStore()
+  const { provider, calls } = fakeProvider({ total: 1, used: 0 })
+  const expiredProvider = {
+    ...provider,
+    isResourceExpired: (e: unknown) => e instanceof Error && /Invalid|401|403/.test(e.message),
+  }
+  const pool = new Pool({
+    name: 'demo',
+    provider: expiredProvider,
+    config: { kind: KIND_SPREAD, targetDevices: 2, maxDevices: 4, maxDead: 2, intervalMs: 3_600_000 },
     store,
     logger: silentLogger(),
   })
   await pool.start()
   assert.equal(calls.create, 2)
-  assert.equal(calls.refresh, 0, '摊薄型启动不探活')
 
   const a = await pool.acquire()
-  pool.report(new Error('risk invalid'))
-  const s = pool.status()
-  assert.equal(s.counts['cooldown'], 1, '失败上报 → 冷却')
   const b = await pool.acquire()
-  assert.notEqual(a.ident, b.ident, '冷却中的号不再被选中')
+  assert.notEqual(a.ident, b.ident)
+  pool.report(new Error('正文返回 Invalid'), a.ident)
+  pool.report(new Error('正文返回 Invalid'), b.ident)
+
+  const n = await pool.acquire()
+  assert.ok(n.ident !== a.ident && n.ident !== b.ident, '失效号退役后取到的是新注册设备')
+  await new Promise((r) => setTimeout(r, 10))
+  const s = pool.status()
+  assert.equal(calls.create, 4, '两台失效后由接口注册两台新设备补到目标数')
+  assert.equal(s.counts['dead'], 2)
+  assert.equal(s.counts['cooldown'], 0)
+  assert.equal(s.counts['hot'], 2)
+  assert.equal(store.load('demo').filter((r) => r.status === 'hot').length, 2)
+  await pool.stop()
+})
+
+test('摊薄型：冷却持久化 expire_at，到期自动回可用；冷却死号腾出补号名额', async () => {
+  const store = new MemStore()
+  const { provider, calls } = fakeProvider({ total: 1, used: 0 })
+  const pool = new Pool({
+    name: 'demo',
+    provider,
+    config: { kind: KIND_SPREAD, targetDevices: 1, maxDevices: 2, maxDead: 1, cooldownDefaultMs: 30, intervalMs: 3_600_000 },
+    store,
+    logger: silentLogger(),
+  })
+  await pool.start()
+  assert.equal(calls.create, 1)
+  const a = await pool.acquire()
+  pool.report(new Error('timeout'), a.ident)
+  const coolingRow = store.load('demo').find((r) => r.ident === a.ident)!
+  assert.equal(coolingRow.status, 'cooldown', '冷却状态落库')
+  assert.ok(coolingRow.expire_at, 'expire_at 承载冷却截止时间')
+  assert.equal(pool.status().counts['cooldown'], 1)
+
+  await new Promise((r) => setTimeout(r, 45))
+  await pool.maintain()
+  assert.equal(pool.status().counts['cooldown'], 0, '到期后自动回到可用')
+  assert.equal(store.load('demo').find((r) => r.ident === a.ident)!.status, 'hot')
+  await pool.stop()
+})
+
+test('摊薄型：启动把旧 cold/spent/到期 cooldown 归为可用，未到期 cooldown 保留', async () => {
+  const store = new MemStore()
+  const now = new Date().toISOString()
+  const future = new Date(Date.now() + 60_000).toISOString()
+  const past = new Date(Date.now() - 60_000).toISOString()
+  const mk = (ident: string, status: PoolDeviceRow['status'], expire_at: string | null = null): PoolDeviceRow => ({
+    ident, attrs: {}, status, total_quota: 1, used_quota: 0, expire_at, created_at: now, updated_at: now,
+  })
+  store.save('demo', mk('h', 'hot'))
+  store.save('demo', mk('c', 'cold'))
+  store.save('demo', mk('s', 'spent'))
+  store.save('demo', mk('cd1', 'cooldown', future))
+  store.save('demo', mk('cd2', 'cooldown', past))
+  const { provider, calls } = fakeProvider({ total: 1, used: 0 })
+  const pool = new Pool({
+    name: 'demo',
+    provider,
+    config: { kind: KIND_SPREAD, targetDevices: 2, maxDevices: 4, intervalMs: 3_600_000 },
+    store,
+    logger: silentLogger(),
+  })
+  await pool.start()
+  const s = pool.status()
+  assert.equal(s.counts['cooling'] ?? s.counts['cooldown'], 1)
+  assert.equal(s.counts['hot'], 4, '旧 hot/cold/spent/到期 cooldown 归为可用')
+  assert.equal(calls.create, 0, '可用数已超过目标，不新建')
   await pool.stop()
 })
 

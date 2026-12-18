@@ -19,7 +19,7 @@
    `export default (sdk) => ({handlers})` 调用时注入（经 `src/sdk.ts` 桥）。插件目录里不许有
    `<version>/`、`deps/`、`node_modules/` 或软链；第三方依赖只留该源独有且宿主不提供的纯 JS 包。
    **完整编写范式见 `docs/方案/源插件编写范式.md`**（目录结构/manifest 字段表/三种转写形态/测试与上线清单）。
-   **协议层复用外部参考实现**（`/home/syiism/work/novels/fanq`，见 README「外部依赖」）时，
+   **协议层复用外部参考实现**（`/home/syiism/work/novels/fq-hg/fanq`，见 README「外部依赖」）时，
    不要顺手把签名/加密/会话池抄进本仓——那是最容易与上游漂移的一块。
 
 ## 2. 改完必须跑
