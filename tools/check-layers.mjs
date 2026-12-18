@@ -82,6 +82,13 @@ function findGo(dir) {
 findGo(ROOT)
 for (const f of goFiles) report(`树里出现 Go 代码：${f}`)
 
+// 规则 0b：扩展包（source/service）唯一事实在 plugins/<code>/，禁止在仓库根下另建 services/ 等旁路目录
+for (const legacyDir of ['services']) {
+  if (existsSync(join(ROOT, legacyDir))) {
+    report(`仓库根下不允许 ${legacyDir}/：扩展包（source/service）唯一事实在 plugins/<code>/`)
+  }
+}
+
 // 规则 1：包间只许向下
 for (const top of [PKG, APP]) {
   const topDir = join(ROOT, top)
