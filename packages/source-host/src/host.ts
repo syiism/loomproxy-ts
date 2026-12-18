@@ -50,6 +50,8 @@ export type HostDeps = {
   registry: SourceRegistry
   settings: SettingsStore
   dataSources: DataSourceStore
+  /** 内部运行态持久化（服务禁用状态等，走 kv_state）；缺省时退化为进程内 Map（单测夹具） */
+  kv?: { get(key: string): string; set(key: string, value: string): void }
   upstream: Upstream
   /** 换代后等在飞请求结束的上限（默认 30s，与 systemd TimeoutStopSec 同量级） */
   drainTimeoutMs?: number
@@ -157,12 +159,22 @@ export class SourceHost {
   private readonly serviceLocks = new Map<string, Promise<void>>()
   private serviceGenerationSeq = 0
   private routeSnapshot: ServiceRouteSnapshot = buildRouteSnapshot(0, new Map())
+  private readonly localKv = new Map<string, string>()
+  private readonly kv: { get(key: string): string; set(key: string, value: string): void }
 
   constructor(deps: HostDeps) {
     this.deps = deps
     this.registry = deps.registry
     this.fetch = createFetchFacade(deps.upstream)
+    this.kv = deps.kv ?? {
+      get: (k) => this.localKv.get(k) ?? '',
+      set: (k, v) => { this.localKv.set(k, v) },
+    }
     ensureModuleCacheHooks()
+  }
+
+  private serviceDisabledKey(id: string): string {
+    return `service_disabled:${id}`
   }
 
   // ---------- 扫描与加载 ----------
@@ -569,13 +581,14 @@ export class SourceHost {
       await def.onBoot({ settings: this.deps.settings, log: (m) => this.deps.logger.info(`onBoot[${id}]: ${m}`) })
     }
     const generation = ++this.serviceGenerationSeq
+    const persistedDisabled = this.kv.get(this.serviceDisabledKey(id)) === '1'
     const next: RegisteredService = {
       id,
       name: parsed.display,
       kind: 'service',
       resource: `service:${id}`,
       version: parsed.version,
-      state: ready ? 'active' : 'unready',
+      state: persistedDisabled ? 'disabled' : ready ? 'active' : 'unready',
       isolation: parsed.isolation,
       generation,
       loads: (this.serviceLoadCounts.get(id) ?? 0) + 1,
@@ -683,6 +696,7 @@ export class SourceHost {
     const cur = this.services.get(id)
     if (!cur) throw new Error(`服务 ${id} 未注册`)
     cur.state = 'disabled'
+    this.kv.set(this.serviceDisabledKey(id), '1')
     this.rebuildRoutes()
     return cur
   }
@@ -692,6 +706,7 @@ export class SourceHost {
     if (!cur) throw new Error(`服务 ${id} 未注册`)
     if (cur.state !== 'disabled') throw new Error(`只有已禁用的服务可以启用：${id}`)
     cur.state = cur.ready ? 'active' : 'unready'
+    this.kv.set(this.serviceDisabledKey(id), '')
     this.rebuildRoutes()
     return cur
   }
@@ -802,12 +817,13 @@ export class SourceHost {
         ...(this.deps.pools ? { pools: this.deps.pools as never } : {}),
       })
       this.workers.set(code, worker)
+      const persistedDisabled = this.deps.dataSources.get(code)?.status === 0
       this.deps.registry.swap({
         code,
         meta: desc.manifest.meta,
         version: desc.version,
         isolation: desc.manifest.isolation,
-        state: 'active',
+        state: persistedDisabled ? 'disabled' : 'active',
         ...(desc.manifest.params ? { params: desc.manifest.params } : {}),
         def: { handlers: {} },
         invoke: (action, params) => worker.call(action, params),
@@ -826,12 +842,15 @@ export class SourceHost {
     }
 
     const prev = this.registry.get(code)
+    // data_sources.status=0 是源禁用状态的持久事实（管理员改过的 status 不会被 upsert 覆盖）：
+    // 重启加载必须还原成 disabled，否则面板又显示"生效中"
+    const persistedDisabled = this.deps.dataSources.get(code)?.status === 0
     this.deps.registry.swap({
       code,
       meta: desc.manifest.meta,
       version: desc.version,
       isolation: desc.manifest.isolation,
-      state: 'active',
+      state: persistedDisabled ? 'disabled' : 'active',
       ...(desc.manifest.params ? { params: desc.manifest.params } : {}),
       def,
     })
@@ -920,10 +939,11 @@ export class SourceHost {
       this.disableService(code)
       return
     }
+    this.deps.dataSources.setStatus(code, 0)
     this.registry.setState(code, 'disabled')
   }
 
-  /** 启用：只翻状态，不重新 import（与 disable 对称） */
+  /** 启用：只翻状态，不重新 import（与 disable 对称）；持久状态同步回 data_sources */
   enable(code: string): PluginInfo {
     if (this.services.has(code) || this.kindOfDir(join(this.deps.pluginDir, code)) === 'service') {
       this.enableService(code)
@@ -932,6 +952,7 @@ export class SourceHost {
     const cur = this.registry.get(code)
     if (!cur) throw new Error(`插件 ${code} 未注册`)
     if (cur.state !== 'disabled') throw new Error(`只有已禁用的插件可以启用：${code}`)
+    this.deps.dataSources.setStatus(code, 1)
     this.registry.setState(code, 'active')
     return this.mustInfo(code)
   }

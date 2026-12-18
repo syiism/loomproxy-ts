@@ -357,3 +357,74 @@ test('运行期安装的新源：自动授权给内置套餐（匿名可用）+ 
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('扩展包启用/禁用持久化：重启后 source 与 service 的禁用状态保持', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'loomproxy-ext-state-'))
+  const pluginDir = join(root, 'plugins')
+  const base = { PLUGIN_DIR: pluginDir, DATA_DIR: join(root, 'data'), JWT_SECRET: 'x'.repeat(32), ADMIN_PASSWORD: 'pw' }
+  try {
+    const p = join(pluginDir, 'p_one')
+    mkdirSync(p, { recursive: true })
+    writeFileSync(join(p, 'manifest.json'), JSON.stringify({
+      sdk_version: '^2', version: '1.0.0', entry: './index.mjs', params: { search: ['key'] },
+      meta: { code: 'p_one', display: 'P1', category: 'p', actions: ['search'] },
+    }))
+    writeFileSync(join(p, 'index.mjs'), `export default (sdk) => ({ handlers: { search: async () => ({ bookList: [] }) } })`)
+    const svc = join(pluginDir, 'mini')
+    mkdirSync(svc, { recursive: true })
+    writeFileSync(join(svc, 'manifest.json'), JSON.stringify({
+      kind: 'service', id: 'mini', display: 'mini', sdk_version: '^2', version: '1.0.0', entry: './index.mjs',
+      operations: [{ id: 'ping', method: 'GET', path: '/api/mini/ping' }],
+    }))
+    writeFileSync(join(svc, 'index.mjs'), `export default (sdk) => ({ handlers: { ping: async () => ({ ok: true }) } })`)
+
+    const login = async (app: Awaited<ReturnType<typeof compose>>['app']) => {
+      const res = await app.inject({ method: 'POST', url: '/auth/login', payload: { username: 'admin', password: 'pw' } })
+      assert.equal(res.statusCode, 200)
+      return (res.json() as { data: { token: string } }).data.token
+    }
+
+    const c1 = await compose({ env: base, logger: silentLogger() })
+    const t1 = await login(c1.app)
+    const H1 = { authorization: `Bearer ${t1}` }
+    assert.equal((await c1.app.inject({ method: 'POST', url: '/admin/extensions/source/p_one/disable', headers: H1 })).statusCode, 200)
+    assert.equal((await c1.app.inject({ method: 'POST', url: '/admin/extensions/service/mini/disable', headers: H1 })).statusCode, 200)
+    await c1.app.close()
+
+    const c2 = await compose({ env: base, logger: silentLogger() })
+    const t2 = await login(c2.app)
+    const H2 = { authorization: `Bearer ${t2}` }
+    const list = (await c2.app.inject({ method: 'GET', url: '/admin/extensions', headers: H2 })).json() as {
+      data: { extensions: Array<{ kind: string; id: string; state: string }> }
+    }
+    assert.equal(list.data.extensions.find((e) => e.kind === 'source' && e.id === 'p_one')?.state, 'disabled', '重启后源扩展仍为已禁用')
+    assert.equal(list.data.extensions.find((e) => e.kind === 'service' && e.id === 'mini')?.state, 'disabled', '重启后服务扩展仍为已禁用')
+    const resources = (await c2.app.inject({ method: 'GET', url: '/admin/resources', headers: H2 })).json() as {
+      data: { resources: Array<{ kind: string; resource_id: string; enabled: boolean; state: string }> }
+    }
+    const srcR = resources.data.resources.find((r) => r.kind === 'source' && r.resource_id === 'p_one')
+    const svcR = resources.data.resources.find((r) => r.kind === 'service' && r.resource_id === 'mini')
+    assert.equal(srcR?.enabled, false)
+    assert.equal(srcR?.state, 'disabled')
+    assert.equal(svcR?.enabled, false)
+    assert.equal(svcR?.state, 'disabled')
+    assert.notEqual((await c2.app.inject({ method: 'GET', url: '/p_one/search?key=x' })).statusCode, 200)
+    assert.notEqual((await c2.app.inject({ method: 'GET', url: '/api/mini/ping', headers: H2 })).statusCode, 200)
+
+    // 再启用并重启：状态同样持久化
+    assert.equal((await c2.app.inject({ method: 'POST', url: '/admin/extensions/source/p_one/enable', headers: H2 })).statusCode, 200)
+    assert.equal((await c2.app.inject({ method: 'POST', url: '/admin/extensions/service/mini/enable', headers: H2 })).statusCode, 200)
+    await c2.app.close()
+
+    const c3 = await compose({ env: base, logger: silentLogger() })
+    const t3 = await login(c3.app)
+    const list3 = (await c3.app.inject({ method: 'GET', url: '/admin/extensions', headers: { authorization: `Bearer ${t3}` } })).json() as {
+      data: { extensions: Array<{ kind: string; id: string; state: string }> }
+    }
+    assert.equal(list3.data.extensions.find((e) => e.kind === 'source' && e.id === 'p_one')?.state, 'active')
+    assert.equal(list3.data.extensions.find((e) => e.kind === 'service' && e.id === 'mini')?.state, 'active')
+    await c3.app.close()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

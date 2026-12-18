@@ -134,7 +134,9 @@ reload(code, force?):
 **回退（SDK 2）**：服务没有 rollback 端点。开发者/发布系统用旧版本目录替换 `plugins/<code>/`，
 再调 `POST /admin/sources/:code/reload`；在飞请求仍由老代 handler 服务到 drain 结束。
 
-**禁用/下线**：`disabled` 只翻 `data_sources.status=0`（access 立刻 403，历史行保留）；
+**禁用/下线**：源扩展的 `disabled` 持久化在 `data_sources.status=0`（access 立刻 403，历史行保留），
+服务扩展的 `disabled` 持久化在 `kv_state` 的 `service_disabled:<id>`；两者在启动扫描时都会还原成
+`state=disabled`（面板「扩展包/资源」与操作策略据此显示，不再因为重启变回启用）。
 `unload` 才是摘注册表（此时路由变 404，等价于 Go 版摘导入 + 重启的效果，但不用重启）。
 
 ## 5. 路由与注册表（契约不变，实现变）

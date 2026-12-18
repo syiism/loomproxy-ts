@@ -435,6 +435,14 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
       if (body['clear_group']) patch['group_id'] = null
       else if (body['group_id'] !== undefined) patch['group_id'] = body['group_id']
       if (Object.keys(patch).length > 0 && ds.update) ds.update(row.id, patch)
+      if (patch['status'] !== undefined) {
+        const cur = host.registryRef.get(id)
+        if (patch['status'] === 0) {
+          if (cur && cur.state !== 'disabled') host.disable(id)
+        } else if (cur && cur.state === 'disabled') {
+          host.enable(id)
+        }
+      }
       if (body['rank_public'] !== undefined && stores.settings) {
         setRankPublic(stores.settings, id, Boolean(body['rank_public']))
       }
@@ -481,7 +489,14 @@ export function registerExtensionRoutes(app: FastifyInstance, deps: AdminContext
           reply.code(404).send(fail(config.errorCode, '数据源不存在'))
           return
         }
-        ds.update?.(row.id, { status: action === 'enable' ? 1 : 0 })
+        const status = action === 'enable' ? 1 : 0
+        ds.update?.(row.id, { status })
+        const cur = host.registryRef.get(id)
+        if (status === 0) {
+          if (cur && cur.state !== 'disabled') host.disable(id)
+        } else if (cur && cur.state === 'disabled') {
+          host.enable(id)
+        }
         return ok(resourceViewOf('source', id) ?? {})
       }
       if (kind === 'service') {

@@ -215,6 +215,7 @@ export async function compose(opts: ComposeOptions = {}): Promise<Composed> {
     pools,
     settings,
     dataSources,
+    kv,
     upstream,
     // 插件生效即落两件事：① 接口成本行（缺行 = 不计费，默认只有正文计 1）；
     // ② 首次见到的源补内置套餐授权。启动扫描与运行期安装走同一条——
