@@ -1,12 +1,8 @@
 <template>
   <div>
-    <PageHeader title="系统设置" subtitle="站点运行时配置，按功能分类为页签；统一保存，只提交有改动的项。">
+    <PageHeader title="系统设置" subtitle="站点运行时配置，按功能分类为页签；每组独立保存，只提交有改动的项。">
       <template #actions>
-        <span v-if="dirtyCount > 0" class="text-xs text-text-muted">待保存 {{ dirtyCount }} 项</span>
-        <button class="btn-ghost" @click="openCreate">新增配置</button>
-        <button class="btn-primary" :disabled="dirtyCount === 0 || savingSettings" @click="saveAll">
-          {{ savingSettings ? '保存中' : '保存' }}
-        </button>
+        <button class="btn-primary" @click="openCreate">新增配置</button>
       </template>
     </PageHeader>
 
@@ -35,7 +31,7 @@
         </div>
         <!-- 短字段（开关/下拉/数字/单行文本）双列并排，长字段（多行/JSON/密钥/只读源名单）跨整列：
              单列面板宽度足够，长文本不再被挤在窄卡片里。 -->
-        <form @submit.prevent="saveAll" class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
+        <form @submit.prevent="saveGroup(g)" class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
           <template v-for="f in g.fields" :key="f.key">
             <!-- 数据库中不存在的受管 key（如被误删）：置灰提示，经「新增配置」恢复 -->
             <UiField v-if="!settingsMap[f.key]" :key="f.key + '-missing'" :label="f.label">
@@ -100,6 +96,17 @@
               >
             </UiField>
           </template>
+
+          <div class="mt-5 flex items-center justify-between md:col-span-2">
+            <span class="text-xs text-text-muted">
+              {{ dirtyKeys(g).length > 0 ? `待保存 ${dirtyKeys(g).length} 项` : '无改动' }}
+            </span>
+            <button
+              type="submit"
+              class="btn-primary btn-sm"
+              :disabled="dirtyKeys(g).length === 0 || savingGroup === g.title"
+            >{{ savingGroup === g.title ? '保存中' : '保存' }}</button>
+          </div>
         </form>
       </section>
       </template>
@@ -284,12 +291,12 @@ const editItem = ref(null)
 const editForm = ref({ value: '' })
 const deleteTarget = ref(null)
 
-// 全局编辑态：form 为当前值（switch 存布尔、其余存字符串），snapshot 为加载时的字符串原值
+// 卡片级编辑态：form 为当前值（switch 存布尔、其余存字符串），snapshot 为加载时的字符串原值
 const settingsMap = ref({})
 const sensitive = ref(new Set())
 const form = ref({})
 const snapshot = ref({})
-const savingSettings = ref(false)
+const savingGroup = ref('')
 
 const isProtected = (s) => PROTECTED.includes(s.key)
 
@@ -424,6 +431,7 @@ const formatJson = (key) => {
 // 表单值 → 落库字符串（bool 转 'true'/'false'，文本 trim）
 const serialize = (v) => (typeof v === 'boolean' ? String(v) : String(v ?? '').trim())
 
+const dirtyKeys = (g) => g.fields.filter(f => settingsMap.value[f.key] && serialize(form.value[f.key]) !== snapshot.value[f.key]).map(f => f.key)
 
 const load = async () => {
   loading.value = true
@@ -457,21 +465,13 @@ const load = async () => {
 }
 
 // 卡片级保存：只提交该卡有改动的 key（后端逐 key PUT，空值合法）
-const allGroups = computed(() => [...GROUPS, ...sourceGroups.value])
-// 一组内有改动的字段（敏感键留空视为不改：后端同口径，不发无意义的 PUT）
-const groupChanges = (g) => g.fields.filter(f =>
-  settingsMap.value[f.key] &&
-  serialize(form.value[f.key]) !== snapshot.value[f.key] &&
-  !(sensitive.value.has(f.key) && !String(form.value[f.key] || '').trim())
-)
-const dirtyCount = computed(() => allGroups.value.reduce((n, g) => n + groupChanges(g).length, 0))
-
-// 系统设置都落在同一张 settings 表：统一保存当前所有页签的改动，而不是逐组保存
-const saveAll = async () => {
-  if (savingSettings.value) return
-  const changes = allGroups.value.flatMap(groupChanges)
+const saveGroup = async (g) => {
+  if (savingGroup.value) return
+  const changes = g.fields.filter(f => settingsMap.value[f.key] && serialize(form.value[f.key]) !== snapshot.value[f.key])
+    // 敏感键（P62）：留空 = 保持原值，不发 PUT（后端同口径兜底）
+    .filter(f => !(sensitive.value.has(f.key) && !String(form.value[f.key] || '').trim()))
   if (changes.length === 0) return
-  // JSON 型先本地过一遍：坏值不发请求，免得部分项被后端拒掉后界面与库对不上
+  // JSON 型先本地过一遍：坏值不发请求，免得整卡只有这一项被后端拒掉后界面与库对不上
   for (const f of changes) {
     const t = jsonTypeOf(f.key)
     if (isJsonish(t) && !checkJson(f.key, t === 'json_object')) {
@@ -479,7 +479,7 @@ const saveAll = async () => {
       return
     }
   }
-  savingSettings.value = true
+  savingGroup.value = g.title
   try {
     for (const f of changes) {
       const res = await adminApi.updateSetting(f.key, serialize(form.value[f.key]))
@@ -495,7 +495,7 @@ const saveAll = async () => {
     // 逐 key 提交中途失败可能部分已保存：重新拉取对齐界面与库
     load()
   } finally {
-    savingSettings.value = false
+    savingGroup.value = ''
   }
 }
 
