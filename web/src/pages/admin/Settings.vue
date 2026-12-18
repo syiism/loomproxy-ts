@@ -1,6 +1,6 @@
 <template>
   <div>
-    <PageHeader title="系统设置" subtitle="站点运行时配置，按功能聚合为卡片；卡内保存只提交有改动的项。">
+    <PageHeader title="系统设置" subtitle="站点运行时配置，按功能分类为页签；每组独立保存，只提交有改动的项。">
       <template #actions>
         <button class="btn-primary" @click="openCreate">新增配置</button>
       </template>
@@ -21,15 +21,16 @@
         </button>
       </div>
 
-      <!-- 设置卡片：当前 Tab 对应的功能卡片（含动态数据源卡片）双列排布 -->
-      <div v-if="activeTab !== 'custom'" class="grid grid-cols-1 xl:grid-cols-2 gap-4 md:gap-6 items-start">
-      <section v-for="g in visibleGroups" :key="g.source || g.title" class="card reveal">
-        <div class="mb-5 pb-3 border-b border-border">
-          <div class="font-serif text-xl md:text-2xl font-medium tracking-tight">{{ g.title }}</div>
-          <div v-if="g.desc" class="text-xs text-text-muted mt-1.5">{{ g.desc }}</div>
+      <!-- 页签内容收进单一面板：组内用分隔线分区，不再卡中套卡；每组仍是独立保存单元 -->
+      <div class="card !p-0 reveal overflow-hidden">
+      <template v-if="activeTab !== 'custom'">
+      <section v-for="g in visibleGroups" :key="g.source || g.title" class="p-5 md:p-6 border-t border-border first:border-t-0">
+        <div class="mb-4 md:mb-5">
+          <div class="font-serif text-lg md:text-xl font-medium tracking-tight">{{ g.title }}</div>
+          <div v-if="g.desc" class="text-xs md:text-sm text-text-muted mt-1">{{ g.desc }}</div>
         </div>
         <!-- 短字段（开关/下拉/数字/单行文本）双列并排，长字段（多行/JSON/密钥/只读源名单）跨整列：
-             原来每个字段都独占一行，「发码通道」这类 6 字段卡被拉得很长，两列并排后卡片高度明显收敛。 -->
+             单列面板宽度足够，长文本不再被挤在窄卡片里。 -->
         <form @submit.prevent="saveGroup(g)" class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
           <template v-for="f in g.fields" :key="f.key">
             <!-- 数据库中不存在的受管 key（如被误删）：置灰提示，经「新增配置」恢复 -->
@@ -96,7 +97,7 @@
             </UiField>
           </template>
 
-          <div class="pt-4 border-t border-border flex items-center justify-between md:col-span-2">
+          <div class="mt-5 flex items-center justify-between md:col-span-2">
             <span class="text-xs text-text-muted">
               {{ dirtyKeys(g).length > 0 ? `待保存 ${dirtyKeys(g).length} 项` : '无改动' }}
             </span>
@@ -108,12 +109,12 @@
           </div>
         </form>
       </section>
-      </div>
+      </template>
 
-      <section v-else class="card reveal">
+      <section v-else class="p-5 md:p-6">
         <div class="mb-4">
-          <div class="font-serif text-lg font-medium tracking-tight">自定义配置</div>
-          <div class="text-xs text-text-muted mt-1">未被功能卡片或数据源卡片管理的设置项（含后续版本新增、未识别的 key）。</div>
+          <div class="font-serif text-lg md:text-xl font-medium tracking-tight">自定义配置</div>
+          <div class="text-xs md:text-sm text-text-muted mt-1">未被功能分组或数据源分组管理的设置项（含后续版本新增、未识别的 key）。</div>
         </div>
         <div class="divide-y divide-border">
           <div v-for="s in customEntries" :key="s.key" class="flex flex-wrap items-center gap-3 md:gap-4 py-3 first:pt-0 last:pb-0">
@@ -132,6 +133,7 @@
           </div>
         </div>
       </section>
+      </div>
     </div>
 
     <!-- 新建配置 -->
