@@ -1,3 +1,4 @@
+export * from './aggregate.ts'
 export * from './fetch-facade.ts'
 export * from './handler.ts'
 export * from './observe.ts'

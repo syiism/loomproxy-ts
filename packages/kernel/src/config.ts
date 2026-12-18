@@ -24,6 +24,8 @@ export type Config = {
   dataFileGlob: string
   monitorRetentionDays: number
   billingDedupeSec: number
+  /** 聚合搜索每个源同时在飞的上限（跨请求共享；0/负数按默认 4） */
+  aggregatePerSourceMax: number
   rankCacheSec: number
   authEnabled: boolean
   apiKeys: string[]
@@ -61,6 +63,7 @@ const DEFAULTS = {
   DATA_FILE_GLOB: '*.json',
   MONITOR_RETENTION_DAYS: '0',
   BILLING_DEDUPE_SEC: '300',
+  AGGREGATE_PER_SOURCE_MAX: '4',
   RANK_CACHE_SEC: '60',
   AUTH_ENABLED: 'false',
   JWT_SECRET: 'loomproxy-default-secret-change-me',
@@ -149,6 +152,7 @@ export function loadConfig(env: Env = process.env): Config {
     dataFileGlob: r.str('DATA_FILE_GLOB'),
     monitorRetentionDays: r.int('MONITOR_RETENTION_DAYS'),
     billingDedupeSec: r.int('BILLING_DEDUPE_SEC'),
+    aggregatePerSourceMax: r.int('AGGREGATE_PER_SOURCE_MAX'),
     rankCacheSec: r.int('RANK_CACHE_SEC'),
     authEnabled: r.bool('AUTH_ENABLED'),
     apiKeys: r.list('API_KEYS', ''),

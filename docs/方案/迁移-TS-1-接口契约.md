@@ -129,18 +129,28 @@ Monitor 早于 Access/Billing/RateLimit；IPBlock 晚于 CORS；RequiredParams �
 
 ### 5.3 聚合搜索
 
-`/{source}/search?sources=a,b` → `app/aggregate_search.go` 扇出：
+`/{source}/search?sources=a,b` → `packages/api/src/dispatch.ts` 的 `runAggregateSearch` 扇出
+（纯函数在 `packages/source-kit/src/aggregate.ts`，行为对齐 Go 的 `app/aggregate_search.go`）：
 
-- 路由源永远第一个（这条请求本来就是从它进来的）；`sources` 里其余源逐个过
-  `gate.SourceAccessVerdict` + 额度 + 各自 `baseUrl` 解析（**这条路径不经过中间件链**，所以判定复用同一函数）。
-- 每源并发上限 `AggregatePerSourceMax`（默认 4，跨请求共享）。
-- 结果合并后**每源自己打标**，出口**不再**用路由源覆盖（`StampSearchSource` 只对非聚合那次跑）。
-- 部分源失败不影响整体：`sources_status` 里报每源 `ok/failed:原因`。
+- `sources` 参数解析：路由源永远第一个（去重去空），最多打 `aggregate_max_sources` 个源
+  （系统设置，默认 8、硬顶 64；`<=0` 回落默认）；请求带 `sources` 才触发聚合，单源不带 `sources_status`。
+- `sources` 里其余源逐个过 `gate.sourceAccessVerdict` + 额度预检（`quota.costs` 行 `status` 禁用 → `disabled`，
+  超日额度 → `limit_exceeded`）+ 各自平台 `baseUrl` 解析（源声明 `baseUrl` 时注入；`fixed_base_url` 不回落）。
+- 每源并发上限 `AGGREGATE_PER_SOURCE_MAX`（默认 4，跨请求共享、按源分闸，排队而非拒绝；客户端取消即退出）。
+- 单目标墙钟上限 20s；一个目标失败只影响它的 `sources_status`，不拖垮其余源。
+- 结果合并后**每源自己打标**，出口**不再**用路由源覆盖（`stampSearchSource` 只对非聚合那次跑）；
+  默认按关键词相关度稳定排序（书名为主、作者权重 0.3），`rank=source` 退回源顺序拼接。
+- 部分源失败不影响整体：`sources_status` 里报每源 `ok/ungranted/need_login/no_plan/disabled/not_found/
+  limit_exceeded/missing_params/handler_missing/upstream_failed/internal_failure/canceled`；
+  全部目标失败且入口源有错时按入口源错误抛出（与直连同状态码），没有任何错误时回 200 空列表 + 状态。
+- 计费：入口源由主链扣一次，扇出侧只对额外目标各扣一次（同内容去重窗口按源隔离）。
 
 ### 5.4 出口三处改写（顺序固定）
 
 1. `legado.ObserveCall(source, params, result, subject)` → 回填内容维度（名称/媒介/条数/带内错误）。
-2. `legado.StampSearchSource(result, source)` → 每条 `bookList[i].source` 与 `kind` 首项写源码。
+2. `legado.StampSearchSource(result, source, kindLabel)` → 每条 `bookList[i].source` 写数据源码（下游据此路由），
+   `kind` 首项写数据源中文显示名（`数据源 display_name` → 插件 `meta.display` → `source` 回落；
+   旧 kind 里出现过的显示名/源码项都剔掉，其它标签原样保留）。
 3. `scrubInBandMsg(result)` → 只改带内错误的 `message` 文案（脱敏），不动正文/状态码/计费。
 
 维护模式（设置 `maintenance_mode`）在 handler 之前拦：数据面 `503 {code,msg:"系统维护中，请稍后再试"}`，

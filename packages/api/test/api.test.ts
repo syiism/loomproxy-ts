@@ -148,7 +148,7 @@ async function makeApp() {
     } as unknown as CommentService,
     users, roles, plans, sessions, apiKeys, callLogs, nameCache, quota, quotaExtra, sourceGroups, blockedIPs, devices, sourceConfigs,
   })
-  return { app, root, config, host, db, callLogs, nameCache, users, quota, plans, quotaExtra, blockedIPs, dataSources, sessions, apiKeys, roles, settings }
+  return { app, root, config, host, db, callLogs, nameCache, users, quota, plans, quotaExtra, blockedIPs, dataSources, sessions, apiKeys, roles, settings, sourceConfigs }
 }
 
 const adminToken = () => signToken({ user_id: 1, username: 'admin', roles: ['admin'] }, SECRET)
@@ -242,7 +242,7 @@ test('数据面是裸对象：search 打标 source/kind，content 原样返回',
     assert.equal(sBody.code, undefined, '数据面不许出现 code/msg 信封')
     assert.equal(sBody.bookList[0]!.name, 'n-三体', '只注入声明过的 query')
     assert.equal(sBody.bookList[0]!.source, 'demo_one')
-    assert.equal(sBody.bookList[0]!.kind, 'demo_one,stale,小说')
+    assert.equal(sBody.bookList[0]!.kind, '演示一号,stale,小说')
 
     // 未声明的 query 不注入
     const extra = await app.inject({ method: 'GET', url: '/demo_one/search?key=三体&baseUrl=http://evil' })
@@ -1872,6 +1872,283 @@ test('评论服务端点：鉴权开关、信封形状与参数校验', async ()
     assert.equal(statusData.para_offset, 0)
     const denied = await app.inject({ method: 'GET', url: '/admin/comment/status', headers: H })
     assert.equal(denied.statusCode, 403)
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+async function installSearchPlugin(
+  host: import('@loomproxy/source-host').SourceHost,
+  code: string,
+  searchFn: string,
+  opts: { params?: string[]; meta?: Record<string, unknown> } = {},
+): Promise<void> {
+  await host.install({
+    code,
+    files: {
+      'manifest.json': JSON.stringify({
+        sdk_version: '^2',
+        version: '1.0.0',
+        entry: './index.mjs',
+        params: { search: opts.params ?? ['key', 'query', 'page'] },
+        meta: {
+          code,
+          display: code,
+          category: 'demo',
+          sort_order: 9,
+          status: 1,
+          actions: ['search'],
+          ...(opts.meta ?? {}),
+        },
+      }),
+      'index.mjs': `export default (sdk) => ({ handlers: { search: ${searchFn} } })`,
+    },
+  })
+}
+
+test('聚合搜索：多源合并按源打标、相关度排序/rank=source、未知源与上限设置', async () => {
+  const { app, root, host, settings } = await makeApp()
+  try {
+    const H = { authorization: `Bearer ${adminToken()}` }
+    await installSearchPlugin(
+      host,
+      'agg_two',
+      `async () => ({ bookList: [{ bookId: 't1', name: '无关的书', author: 'a', kind: '都市,完结', wordCount: '', lastChapter: '', intro: '', coverUrl: '' }] })`,
+    )
+    await installSearchPlugin(
+      host,
+      'agg_three',
+      `async () => ({ bookList: [{ bookId: 'r1', name: '斗破苍穹', author: 'b', kind: '', wordCount: '', lastChapter: '', intro: '', coverUrl: '' }] })`,
+    )
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/demo_one/search?key=斗破苍穹&sources=demo_one,agg_two,agg_three',
+      headers: H,
+    })
+    assert.equal(res.statusCode, 200)
+    const body = res.json() as {
+      bookList: Array<{ bookId: string; name: string; source: string; kind: string }>
+      sources_status: Record<string, string>
+    }
+    assert.deepEqual(body.sources_status, { demo_one: 'ok', agg_two: 'ok', agg_three: 'ok' })
+    assert.equal(body.bookList.length, 3)
+    assert.equal(body.bookList[0]!.source, 'agg_three', '关键词完全命中的源排最前')
+    assert.equal(body.bookList[0]!.kind, 'agg_three', '无 kind 的条目补成只含显示名')
+    const demoItem = body.bookList.find((b) => b.source === 'demo_one')!
+    assert.equal(demoItem.kind, '演示一号,stale,小说', 'kind 首项中文显示名、原标签保留')
+    const twoItem = body.bookList.find((b) => b.source === 'agg_two')!
+    assert.equal(twoItem.kind, 'agg_two,都市,完结')
+
+    const bySource = await app.inject({
+      method: 'GET',
+      url: '/demo_one/search?key=斗破苍穹&sources=demo_one,agg_two,agg_three&rank=source',
+      headers: H,
+    })
+    const bySourceBody = bySource.json() as { bookList: Array<{ source: string }> }
+    assert.deepEqual(
+      bySourceBody.bookList.map((b) => b.source),
+      ['demo_one', 'agg_two', 'agg_three'],
+      'rank=source 退回源顺序拼接',
+    )
+
+    const unknown = await app.inject({
+      method: 'GET',
+      url: '/demo_one/search?key=x&sources=demo_one,no_such_src',
+      headers: H,
+    })
+    assert.equal(unknown.statusCode, 200)
+    const unknownBody = unknown.json() as { bookList: Array<{ source: string }>; sources_status: Record<string, string> }
+    assert.equal(unknownBody.sources_status['no_such_src'], 'not_found')
+    assert.equal(unknownBody.bookList.length, 1)
+    assert.equal(unknownBody.bookList[0]!.source, 'demo_one')
+
+    settings.set('aggregate_max_sources', '2')
+    const capped = await app.inject({
+      method: 'GET',
+      url: '/demo_one/search?key=x&sources=demo_one,agg_two,agg_three',
+      headers: H,
+    })
+    const cappedBody = capped.json() as { bookList: unknown[]; sources_status: Record<string, string> }
+    assert.equal(cappedBody.bookList.length, 2, '上限=2 时只打前两个源')
+    assert.equal('agg_three' in cappedBody.sources_status, false, '超出上限的源不被扇出')
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('聚合搜索：扇出逐源过访问判定与额度，各扣一次且入口源不重复扣', async () => {
+  const { app, root, host, quota, plans, db } = await makeApp()
+  try {
+    const userH = { authorization: `Bearer ${userToken()}` }
+    await installSearchPlugin(
+      host,
+      'agg_two',
+      `async () => ({ bookList: [{ bookId: 't1', name: '目标书', author: 'a', kind: '', wordCount: '', lastChapter: '', intro: '', coverUrl: '' }] })`,
+    )
+
+    const noGrant = await app.inject({
+      method: 'GET',
+      url: '/demo_one/search?key=x&sources=demo_one,agg_two',
+      headers: userH,
+    })
+    assert.equal(noGrant.statusCode, 200)
+    const noGrantBody = noGrant.json() as { bookList: Array<{ source: string }>; sources_status: Record<string, string> }
+    assert.equal(noGrantBody.sources_status['agg_two'], 'ungranted')
+    assert.equal(noGrantBody.bookList.some((b) => b.source === 'agg_two'), false, '未授权源的结果不许漏出')
+
+    const anon = await app.inject({ method: 'GET', url: '/demo_one/search?key=x&sources=demo_one,agg_two' })
+    assert.equal(anon.statusCode, 200)
+    const anonBody = anon.json() as { bookList: Array<{ source: string }>; sources_status: Record<string, string> }
+    assert.equal(anonBody.sources_status['agg_two'], 'need_login', '匿名只走免费套餐那一档')
+    assert.equal(anonBody.bookList.some((b) => b.source === 'agg_two'), false)
+
+    const plan = plans.list()[0]!
+    quota.grant(plan.id, 'source', 'agg_two', 100)
+    quota.upsertCost({ group_code: 'demo_one', interface: 'search', cost: 1 })
+    quota.upsertCost({ group_code: 'agg_two', interface: 'search', cost: 1 })
+    const paid = await app.inject({
+      method: 'GET',
+      url: '/demo_one/search?key=pay-key&sources=demo_one,agg_two',
+      headers: userH,
+    })
+    assert.equal(paid.statusCode, 200)
+    const paidBody = paid.json() as { sources_status: Record<string, string> }
+    assert.equal(paidBody.sources_status['demo_one'], 'ok')
+    assert.equal(paidBody.sources_status['agg_two'], 'ok')
+    const counts = new Map(
+      db
+        .all<{ group_code: string; n: number }>(
+          'SELECT group_code, COUNT(*) AS n FROM quota_usage_logs WHERE user_id = 2 GROUP BY group_code',
+        )
+        .map((r) => [r.group_code, r.n]),
+    )
+    assert.equal(counts.get('demo_one'), 1, '入口源只扣一次，扇出侧不许重复扣')
+    assert.equal(counts.get('agg_two'), 1, '扇出目标各扣一次')
+
+    quota.grant(plan.id, 'source', 'agg_two', 1)
+    const exhausted = await app.inject({
+      method: 'GET',
+      url: '/demo_one/search?key=pay2&sources=demo_one,agg_two',
+      headers: userH,
+    })
+    assert.equal(exhausted.statusCode, 200)
+    const exhaustedBody = exhausted.json() as { bookList: Array<{ source: string }>; sources_status: Record<string, string> }
+    assert.equal(exhaustedBody.sources_status['agg_two'], 'limit_exceeded')
+    assert.equal(exhaustedBody.bookList.some((b) => b.source === 'agg_two'), false)
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('聚合搜索：单源失败不拖垮结果且不泄露错误文案；全失败与直连同状态码', async () => {
+  const { app, root, host } = await makeApp()
+  try {
+    const H = { authorization: `Bearer ${adminToken()}` }
+    await installSearchPlugin(host, 'agg_bad', `async () => { throw new Error('boom-secret') }`)
+
+    const partial = await app.inject({
+      method: 'GET',
+      url: '/demo_one/search?key=x&sources=demo_one,agg_bad',
+      headers: H,
+    })
+    assert.equal(partial.statusCode, 200, '一个源坏了不能让整条聚合失败')
+    const partialBody = partial.json() as { bookList: Array<{ source: string }>; sources_status: Record<string, string> }
+    assert.equal(partialBody.sources_status['agg_bad'], 'internal_failure')
+    assert.equal(partialBody.bookList.length, 1)
+    assert.equal(partialBody.bookList[0]!.source, 'demo_one')
+    assert.equal(partial.body.includes('boom-secret'), false, '目标源失败文案不进响应体')
+
+    const direct = await app.inject({ method: 'GET', url: '/agg_bad/search?key=x', headers: H })
+    const agg = await app.inject({ method: 'GET', url: '/agg_bad/search?key=x&sources=agg_bad', headers: H })
+    assert.equal(direct.statusCode, 500)
+    assert.equal(agg.statusCode, 500, '全失败时聚合要与直连同状态码，不能返回 200 空列表')
+
+    const allBlocked = await app.inject({
+      method: 'GET',
+      url: '/demo_one/search?key=x&sources=demo_one,agg_bad&bogus=1',
+      headers: H,
+    })
+    assert.equal(allBlocked.statusCode, 200)
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('聚合搜索：每个目标各自解析平台 baseUrl（直连与聚合一致；fixed_base_url 不回落）', async () => {
+  const { app, root, host, sourceConfigs } = await makeApp()
+  try {
+    const H = { authorization: `Bearer ${adminToken()}` }
+    sourceConfigs.setPlatform('agg_base', 'https://platform.example/api')
+    await installSearchPlugin(
+      host,
+      'agg_base',
+      `async (ctx) => ({ bookList: [{ bookId: 'bp', name: ctx.params.baseUrl ?? '', author: '', kind: '', wordCount: '', lastChapter: '', intro: '', coverUrl: '' }] })`,
+      { params: ['key', 'baseUrl'] },
+    )
+    sourceConfigs.setPlatform('agg_fixed', 'https://platform.example/api')
+    await installSearchPlugin(
+      host,
+      'agg_fixed',
+      `async (ctx) => ({ bookList: [{ bookId: 'fp', name: ctx.params.baseUrl ?? '', author: '', kind: '', wordCount: '', lastChapter: '', intro: '', coverUrl: '' }] })`,
+      { params: ['key', 'baseUrl'], meta: { fixed_base_url: true } },
+    )
+
+    const direct = await app.inject({ method: 'GET', url: '/agg_base/search?key=x', headers: H })
+    assert.equal((direct.json() as { bookList: Array<{ name: string }> }).bookList[0]!.name, 'https://platform.example/api')
+
+    const agg = await app.inject({
+      method: 'GET',
+      url: '/demo_one/search?key=x&sources=demo_one,agg_base',
+      headers: H,
+    })
+    const items = (agg.json() as { bookList: Array<{ source: string; name: string }> }).bookList
+    assert.equal(items.find((b) => b.source === 'agg_base')?.name, 'https://platform.example/api')
+
+    const fixed = await app.inject({ method: 'GET', url: '/agg_fixed/search?key=x', headers: H })
+    assert.equal((fixed.json() as { bookList: Array<{ name: string }> }).bookList[0]!.name, '', 'fixed_base_url 源不接收平台地址')
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('聚合搜索：按源并发闸跨请求共享（AGGREGATE_PER_SOURCE_MAX）', async () => {
+  const { app, root, host, config } = await makeApp()
+  const g = globalThis as unknown as { __aggCur?: number; __aggPeak?: number }
+  g.__aggCur = 0
+  g.__aggPeak = 0
+  try {
+    config.aggregatePerSourceMax = 2
+    await installSearchPlugin(
+      host,
+      'agg_slow',
+      `async () => {
+        const g = globalThis
+        g.__aggCur = (g.__aggCur ?? 0) + 1
+        g.__aggPeak = Math.max(g.__aggPeak ?? 0, g.__aggCur)
+        await new Promise((r) => setTimeout(r, 40))
+        g.__aggCur -= 1
+        return { bookList: [{ bookId: 's1', name: '慢书', author: '', kind: '', wordCount: '', lastChapter: '', intro: '', coverUrl: '' }] }
+      }`,
+    )
+    const H = { authorization: `Bearer ${adminToken()}` }
+    const responses = await Promise.all(
+      Array.from({ length: 4 }, (_, i) =>
+        app.inject({
+          method: 'GET',
+          url: `/demo_one/search?key=gate${i}&sources=demo_one,agg_slow`,
+          headers: H,
+        }),
+      ),
+    )
+    for (const r of responses) assert.equal(r.statusCode, 200)
+    assert.ok((g.__aggPeak ?? 0) <= 2, `同一源并发峰值 ${g.__aggPeak} 超过按源上限 2`)
+    assert.ok((g.__aggPeak ?? 0) >= 1)
   } finally {
     await app.close()
     rmSync(root, { recursive: true, force: true })

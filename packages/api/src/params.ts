@@ -24,7 +24,8 @@ export function buildParams(
     const v = query[key]
     if (typeof v === 'string' && v !== '') params[key] = v
   }
-  if (!params['baseUrl'] && opts.baseUrl) params['baseUrl'] = opts.baseUrl
+  // 与 Go buildParams 同口径：只有源声明了 baseUrl 才注入回落值（未声明的源不许凭空看到平台地址）
+  if (!params['baseUrl'] && opts.baseUrl && declared.includes('baseUrl')) params['baseUrl'] = opts.baseUrl
   if (opts.uid !== undefined) params.__uid = opts.uid
   return params
 }

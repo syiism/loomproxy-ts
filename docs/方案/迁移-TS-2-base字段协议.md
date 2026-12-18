@@ -118,7 +118,7 @@ type Handler interface {
 // SearchResponse
 {
   "bookList": [{
-    "bookId": "…", "name": "…", "author": "…", "kind": "…",   // kind 首项 = 数据源码
+    "bookId": "…", "name": "…", "author": "…", "kind": "…",   // kind 首项 = 数据源中文显示名
     "wordCount": "…", "lastChapter": "…", "intro": "…", "coverUrl": "…",
     "bookType": "…",            // 可选
     "bookTypeCode": 1,          // 可选，指针语义：0 与"缺失"不同，别用 0 兜底

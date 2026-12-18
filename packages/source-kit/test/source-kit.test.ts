@@ -4,6 +4,7 @@ import { SourceRegistry } from '../src/registry.ts'
 import { defineSource } from '../src/handler.ts'
 import { createFetchFacade } from '../src/fetch-facade.ts'
 import { stampSearchSource } from '../src/present.ts'
+import { aggregateRankQuery, aggregateTargets, mergeSearchResults, rankByRelevance } from '../src/aggregate.ts'
 import { observeCall, type NameCachePort, type ObserveDecl } from '../src/observe.ts'
 import { newSubject, withholdContent } from '@loomproxy/contract'
 
@@ -49,13 +50,21 @@ test('defineSource 注册期校验：空 handler 表直接失败', () => {
   assert.throws(() => defineSource({ handlers: {} }), /至少要有一个 handler/)
 })
 
-test('search 打标：source 与 kind 首项都写源码，旧 kind 里的错源码被剔掉', () => {
+test('search 打标：source 写源码、kind 首项写中文显示名，旧 kind 里的旧源码被剔掉', () => {
   const out = stampSearchSource(
     { bookList: [{ bookId: '1', name: 'n', author: 'a', kind: 'wrong,小说', wordCount: '', lastChapter: '', intro: '', coverUrl: '' }] },
     'demo',
   ) as { bookList: Array<{ source: string; kind: string }> }
   assert.equal(out.bookList[0]!.source, 'demo')
-  assert.equal(out.bookList[0]!.kind, 'demo,wrong,小说', '源码放首位，其它标签原样保留')
+  assert.equal(out.bookList[0]!.kind, 'demo,wrong,小说', '显示名放首位，其它标签原样保留')
+
+  const named = stampSearchSource(
+    { bookList: [{ bookId: '2', name: 'n', author: 'a', kind: 'sq_novel,轻松,穿越,连载', wordCount: '', lastChapter: '', intro: '', coverUrl: '' }] },
+    'sq_novel',
+    '书旗小说',
+  ) as { bookList: Array<{ source: string; kind: string }> }
+  assert.equal(named.bookList[0]!.source, 'sq_novel', 'source 仍是数据源码，下游据此路由')
+  assert.equal(named.bookList[0]!.kind, '书旗小说,轻松,穿越,连载', 'kind 首项用中文显示名并清掉旧源码项')
 })
 
 test('观测抽取：四路各抽自己那一格；带内错误只标观测、不改正文', () => {
@@ -176,4 +185,39 @@ test('fetch facade：raw 把响应头原样交给源（bootstrap 读 Set-Cookie 
   const r = await createFetchFacade(fake).raw('https://example.test/')
   assert.deepEqual(r.headers, headers)
   assert.equal(new TextDecoder().decode(r.body), 'ok')
+})
+
+test('聚合：AggregateTargets 入口源永远第一、去重去空、超上限截断', () => {
+  assert.deepEqual(aggregateTargets('fake_a', ' fake_b ,fake_b,, fake_c ', 0), ['fake_a', 'fake_b', 'fake_c'])
+  assert.deepEqual(aggregateTargets('route', '', 0), ['route'])
+  const many = Array.from({ length: 30 }, (_, i) => `src_${String(i).padStart(2, '0')}`).join(',')
+  const capped = aggregateTargets('route', many, 0)
+  assert.equal(capped.length, 8)
+  assert.equal(capped[0], 'route')
+  assert.deepEqual(aggregateTargets('route', many, 3), ['route', 'src_00', 'src_01'])
+})
+
+test('聚合：MergeSearchResults 合并多源、按相关度稳定排序、保住首源附加键', () => {
+  const a = { bookList: [{ bookId: 'a1', name: '无关的书' }], total: 1 }
+  const b = { bookList: [{ bookId: 'b1', name: '斗破苍穹' }] }
+  const out = mergeSearchResults([a, b], { fake_a: 'ok', fake_b: 'ok' }, '斗破苍穹') as {
+    bookList: Array<{ name: string; bookId: string }>
+    sources_status: Record<string, string>
+    total: number
+  }
+  assert.deepEqual(out.bookList.map((x) => x.bookId), ['b1', 'a1'])
+  assert.equal(out.total, 1, '首源附加字段保留')
+  assert.deepEqual(out.sources_status, { fake_a: 'ok', fake_b: 'ok' })
+
+  const bySource = mergeSearchResults([a, b], { fake_a: 'ok', fake_b: 'ok' }, '') as {
+    bookList: Array<{ bookId: string }>
+  }
+  assert.deepEqual(bySource.bookList.map((x) => x.bookId), ['a1', 'b1'], '空查询保持源顺序拼接')
+
+  assert.equal(aggregateRankQuery({ query: ' 斗破 苍穹 ', rank: 'source' }), '')
+  assert.equal(aggregateRankQuery({ key: '三体' }), '三体')
+  assert.deepEqual(
+    (rankByRelevance([{ name: '甲' }, { name: '三体' }], '三体') as Array<{ name: string }>).map((x) => x.name),
+    ['三体', '甲'],
+  )
 })

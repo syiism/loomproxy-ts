@@ -9,7 +9,7 @@ export const bookItemSchema = z
     bookId: str,
     name: str,
     author: str,
-    kind: str, // 首项 = 数据源码（平台出口统一打标，源填了也会被覆盖）
+    kind: str, // 首项 = 数据源中文显示名（平台出口统一打标，源填了也会被覆盖）
     wordCount: str,
     lastChapter: str,
     intro: str,
