@@ -10,11 +10,20 @@
     <UiEmpty v-else-if="error" title="加载失败" :text="error" />
     <UiEmpty v-else-if="list.length === 0" title="暂无设置项" />
     <div v-else>
-      <!-- 瀑布流：卡片按列独立堆叠（CSS 多列），每卡 break-inside-avoid 防止被拆到两列 -->
-      <div class="columns-1 md:columns-2 gap-4 md:gap-6">
+      <!-- 横向分页：按功能域拆分长设置列表，样式与接口监控、个人中心保持一致 -->
+      <div class="flex items-center gap-1 border-b border-border mb-5 overflow-x-auto reveal">
+        <button v-for="t in tabs" :key="t.key" type="button" @click="switchTab(t.key)"
+                class="px-3 py-2 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors"
+                :class="activeTab === t.key
+                  ? 'border-accent text-text font-medium'
+                  : 'border-transparent text-text-muted hover:text-text'">
+          {{ t.label }}
+        </button>
+      </div>
 
-      <!-- 功能卡片：内置键卡片在前，源声明设置项按声明源动态成卡在后 -->
-      <section v-for="g in ALL_GROUPS" :key="g.source || g.title" class="card reveal mb-4 md:mb-6 break-inside-avoid">
+      <!-- 设置卡片：当前 Tab 对应的功能卡片（含动态数据源卡片）双列排布 -->
+      <div v-if="activeTab !== 'custom'" class="grid grid-cols-1 xl:grid-cols-2 gap-4 md:gap-6 items-start">
+      <section v-for="g in visibleGroups" :key="g.source || g.title" class="card reveal">
         <div class="mb-5 pb-3 border-b border-border">
           <div class="font-serif text-xl md:text-2xl font-medium tracking-tight">{{ g.title }}</div>
           <div v-if="g.desc" class="text-xs text-text-muted mt-1.5">{{ g.desc }}</div>
@@ -101,11 +110,10 @@
       </section>
       </div>
 
-      <!-- 自定义配置兜底卡：既不受功能卡管理、也不属于任何数据源的 key（后续版本新增、未识别） -->
-      <section v-if="customEntries.length > 0" class="card reveal mt-2">
+      <section v-else class="card reveal">
         <div class="mb-4">
           <div class="font-serif text-lg font-medium tracking-tight">自定义配置</div>
-          <div class="text-xs text-text-muted mt-1">未被上方功能卡片或数据源卡片管理的设置项（含后续版本新增、未识别的 key）。</div>
+          <div class="text-xs text-text-muted mt-1">未被功能卡片或数据源卡片管理的设置项（含后续版本新增、未识别的 key）。</div>
         </div>
         <div class="divide-y divide-border">
           <div v-for="s in customEntries" :key="s.key" class="flex flex-wrap items-center gap-3 md:gap-4 py-3 first:pt-0 last:pb-0">
@@ -180,7 +188,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import PageHeader from '../../components/PageHeader.vue'
 import UiModal from '../../components/UiModal.vue'
 import UiTag from '../../components/UiTag.vue'
@@ -318,11 +326,41 @@ const sourceGroups = computed(() => {
   return [...bySource.values()]
 })
 
-// 渲染顺序：内置功能卡在前，源卡按声明源在后
-const ALL_GROUPS = computed(() => [...GROUPS, ...sourceGroups.value])
-
 // 兜底卡：既不受功能卡管理、也不属于任何数据源/服务配置的 key（后续版本新增、未识别）
 const customEntries = computed(() => list.value.filter(s => !MANAGED_KEYS.has(s.key) && !s.source && !s.service))
+
+// 横向 Tab 分类：内置卡片按功能域归组，源声明卡片与自定义配置各自成页（没有内容时不显示对应页签）
+const GROUP_TAB = {
+  '站点基础': 'site',
+  '注册与登录': 'site',
+  '验证码': 'verify',
+  '发码通道': 'verify',
+  '数据面': 'security',
+  '代理与 IP 防护': 'security',
+  '设备与密钥监控': 'security',
+}
+const tabs = computed(() => {
+  const out = [
+    { key: 'site', label: '站点与注册' },
+    { key: 'verify', label: '验证与发码' },
+    { key: 'security', label: '数据与防护' },
+  ]
+  if (sourceGroups.value.length > 0) out.push({ key: 'sources', label: '数据源设置' })
+  if (customEntries.value.length > 0) out.push({ key: 'custom', label: '自定义配置' })
+  return out
+})
+const activeTab = ref('site')
+const visibleGroups = computed(() => {
+  if (activeTab.value === 'sources') return sourceGroups.value
+  return GROUPS.filter(g => GROUP_TAB[g.title] === activeTab.value)
+})
+const switchTab = (key) => {
+  activeTab.value = key
+  nextTick(revealObserve)
+}
+watch(tabs, (list) => {
+  if (!list.some(t => t.key === activeTab.value)) activeTab.value = 'site'
+})
 
 // gate: 'providerHttp' 表示仅 http 通道可编辑（mock 下置灰）
 const fieldDisabled = (f) => f.gate === 'providerHttp' && form.value.verify_provider === 'mock'
